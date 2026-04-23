@@ -13,6 +13,7 @@ const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://foodzyAdmin:7Fm7KQh5dt
 const uploadsDir = path.join(__dirname, 'uploads');
 const screenshotsDir = path.join(uploadsDir, 'screenshots');
 
+app.set('trust proxy', 1);
 app.use(cors());
 app.use(express.json());
 
@@ -389,11 +390,16 @@ app.get('/api/auth/verify', async (req, res) => {
 });
 
 app.get('/', (req, res) => {
-  res.send('Monitask backend is running');
+  res.json({
+    success: true,
+    message: 'Monitask backend is running',
+    environment: process.env.NODE_ENV || 'development',
+  });
 });
 
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5000;
+const HOST = '0.0.0.0';
 
-app.listen(PORT, () => {
-  console.log(`[Backend] Monitask backend listening on http://localhost:${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`[Backend] Monitask backend listening on ${HOST}:${PORT}`);
 });
