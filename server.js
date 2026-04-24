@@ -12,7 +12,8 @@ const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://foodzyAdmin:7Fm7KQh5dt
 
 app.set('trust proxy', 1);
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
 mongoose.connect(MONGO_URI)
   .then(async () => {
