@@ -45,11 +45,16 @@ function validateScreenshotRequest(req, res, next) {
   const normalizedDeviceId = String(req.body.deviceId || '').trim();
 
   if (!req.file) {
+    console.error('[Backend] Screenshot validation failed: req.file missing');
     res.status(400).json({ success: false, message: 'Screenshot file missing' });
     return;
   }
 
   if (!normalizedUserId || !normalizedDeviceId) {
+    console.error('[Backend] Screenshot validation failed: missing fields', {
+      userId: normalizedUserId || null,
+      deviceId: normalizedDeviceId || null,
+    });
     res.status(400).json({ success: false, message: 'Missing required fields' });
     return;
   }
@@ -90,6 +95,13 @@ async function createScreenshot(req, res, next) {
       },
     });
   } catch (error) {
+    if (req.file?.buffer) {
+      console.error('[Backend] Screenshot upload pipeline error:', {
+        message: error.message || String(error),
+        code: error.code || null,
+        name: error.name || null,
+      });
+    }
     next(error);
   }
 }
@@ -122,5 +134,23 @@ router.get('/:userId', async (req, res) => {
 });
 
 router.use(handleMulterError);
+router.use((error, req, res, next) => {
+  console.error('[Backend] Screenshot route error:', error);
+  const isCloudinaryFailure = Boolean(req.file && (error.code === 'EACCES' || error.name === 'AggregateError'));
+  const isDatabaseFailure = Boolean(error?.name && (
+    error.name === 'MongoServerError' ||
+    error.name === 'MongooseError' ||
+    error.name === 'ValidationError'
+  ));
+
+  res.status(500).json({
+    success: false,
+    message: isCloudinaryFailure
+      ? 'Cloudinary upload failed'
+      : isDatabaseFailure
+        ? 'Screenshot metadata save failed'
+        : error.message || 'Unable to upload screenshot',
+  });
+});
 
 module.exports = router;

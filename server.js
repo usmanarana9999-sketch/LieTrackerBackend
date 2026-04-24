@@ -1,14 +1,47 @@
+const fs = require('fs');
+const path = require('path');
+const dotenv = require('dotenv');
+
+function loadEnvironment() {
+  const primaryEnvPath = path.join(__dirname, '.env');
+  const fallbackEnvPath = path.join(__dirname, '.env.example');
+
+  if (fs.existsSync(primaryEnvPath)) {
+    dotenv.config({ path: primaryEnvPath });
+    console.log('[Backend] Environment loaded from .env');
+    return;
+  }
+
+  if (fs.existsSync(fallbackEnvPath)) {
+    dotenv.config({ path: fallbackEnvPath });
+    console.warn('[Backend] Environment loaded from .env.example because .env was not found');
+    return;
+  }
+
+  dotenv.config();
+  console.warn('[Backend] No .env file found in backend directory');
+}
+
+loadEnvironment();
+
 const express = require('express');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cors = require('cors');
 const screenshotsRouter = require('./routes/screenshots');
-require('dotenv').config();
+const { getCloudinaryConfigStatus } = require('./config/cloudinary');
 
 const app = express();
 const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-key-change-in-production';
 const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://foodzyAdmin:7Fm7KQh5dtbkhyrG@cluster0.f0puutl.mongodb.net/FoodzyDB?retryWrites=true&w=majority';
+const cloudinaryConfigStatus = getCloudinaryConfigStatus();
+
+if (cloudinaryConfigStatus.missing.length) {
+  console.error('[Backend] Cloudinary configuration missing:', cloudinaryConfigStatus.missing.join(', '));
+} else {
+  console.log('[Backend] Cloudinary configuration loaded');
+}
 
 app.set('trust proxy', 1);
 app.use(cors());

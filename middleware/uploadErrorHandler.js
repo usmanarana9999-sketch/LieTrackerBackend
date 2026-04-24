@@ -6,6 +6,12 @@ function handleMulterError(error, req, res, next) {
     return;
   }
 
+  console.error('[Backend] Multer error:', {
+    code: error.code,
+    field: error.field || null,
+    message: error.message,
+  });
+
   if (error.code === 'LIMIT_FILE_SIZE') {
     res.status(413).json({
       success: false,
