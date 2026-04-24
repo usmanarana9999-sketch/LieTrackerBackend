@@ -53,8 +53,10 @@ const User = mongoose.model('User', userSchema);
 
 const trackingSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  deviceId: { type: String, trim: true, default: 'unknown-device' },
   app: { type: String, required: true, trim: true },
   title: { type: String, required: true, trim: true },
+  url: { type: String, trim: true, default: null },
   duration: { type: Number, required: true, min: 0 },
   userEmail: { type: String, trim: true, lowercase: true, default: 'unknown' },
   timestamp: { type: Date, required: true },
@@ -146,8 +148,10 @@ app.post('/api/tracking', async (req, res) => {
 
     const mappedEntries = entries.map((entry) => ({
       userId: authUser?._id || null,
+      deviceId: String(entry.deviceId || 'unknown-device').trim() || 'unknown-device',
       app: entry.app || 'Unknown',
       title: entry.title || 'No title',
+      url: entry.url ? String(entry.url).trim() : null,
       duration: Number(entry.duration) || 0,
       userEmail: requestUserEmail,
       timestamp: entry.timestamp ? new Date(entry.timestamp) : new Date(),
