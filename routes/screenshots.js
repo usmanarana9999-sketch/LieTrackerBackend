@@ -1,23 +1,10 @@
 const express = require('express');
-const multer = require('multer');
 const cloudinary = require('../config/cloudinary');
 const Screenshot = require('../models/Screenshot');
+const { screenshotUpload } = require('../config/multer');
+const { handleMulterError } = require('../middleware/uploadErrorHandler');
 
 const router = express.Router();
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 5 * 1024 * 1024,
-  },
-  fileFilter: (req, file, callback) => {
-    if (!file.mimetype || !file.mimetype.startsWith('image/')) {
-      callback(new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'screenshot'));
-      return;
-    }
-
-    callback(null, true);
-  },
-});
 
 function uploadToCloudinary({ buffer, userId }) {
   return new Promise((resolve, reject) => {
@@ -42,60 +29,79 @@ function uploadToCloudinary({ buffer, userId }) {
   });
 }
 
-router.post('/', (req, res) => {
-  upload.single('screenshot')(req, res, async (uploadError) => {
-    if (uploadError instanceof multer.MulterError) {
-      if (uploadError.code === 'LIMIT_FILE_SIZE') {
-        return res.status(413).json({
-          success: false,
-          message: 'Screenshot file is too large. Maximum allowed size is 5MB.',
-        });
-      }
+function logScreenshotRequest(req, res, next) {
+  console.log('[Backend] Screenshot upload body:', req.body);
+  console.log('[Backend] Screenshot upload file:', req.file ? {
+    fieldname: req.file.fieldname,
+    originalname: req.file.originalname,
+    mimetype: req.file.mimetype,
+    size: req.file.size,
+  } : null);
+  next();
+}
 
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid screenshot upload request.',
-      });
-    }
+function validateScreenshotRequest(req, res, next) {
+  const normalizedUserId = String(req.body.userId || '').trim();
+  const normalizedDeviceId = String(req.body.deviceId || '').trim();
 
-    if (uploadError) {
-      console.error('[Backend] Multer upload error:', uploadError);
-      return res.status(500).json({ success: false, message: 'Unable to process screenshot upload' });
-    }
+  if (!req.file) {
+    res.status(400).json({ success: false, message: 'Screenshot file missing' });
+    return;
+  }
 
-    try {
-      const { userId, deviceId, timestamp } = req.body;
-      const normalizedUserId = String(userId || '').trim();
-      const normalizedDeviceId = String(deviceId || '').trim();
+  if (!normalizedUserId || !normalizedDeviceId) {
+    res.status(400).json({ success: false, message: 'Missing required fields' });
+    return;
+  }
 
-      if (!req.file) {
-        return res.status(400).json({ success: false, message: 'Screenshot file is required' });
-      }
+  req.screenshotMeta = {
+    userId: normalizedUserId,
+    deviceId: normalizedDeviceId,
+    timestamp: req.body.timestamp,
+  };
+  next();
+}
 
-      if (!normalizedUserId || !normalizedDeviceId) {
-        return res.status(400).json({ success: false, message: 'userId and deviceId are required' });
-      }
+async function createScreenshot(req, res, next) {
+  try {
+    const { userId, deviceId, timestamp } = req.screenshotMeta;
+    const uploaded = await uploadToCloudinary({
+      buffer: req.file.buffer,
+      userId,
+    });
 
-      const uploaded = await uploadToCloudinary({
-        buffer: req.file.buffer,
-        userId: normalizedUserId,
-      });
+    const screenshot = await Screenshot.create({
+      userId,
+      deviceId,
+      imageUrl: uploaded.secure_url,
+      publicId: uploaded.public_id,
+      timestamp: timestamp ? new Date(timestamp) : new Date(),
+    });
 
-      const screenshot = await Screenshot.create({
-        userId: normalizedUserId,
-        deviceId: normalizedDeviceId,
-        imageUrl: uploaded.secure_url,
-        publicId: uploaded.public_id,
-        timestamp: timestamp ? new Date(timestamp) : new Date(),
-      });
+    res.status(201).json({
+      success: true,
+      data: {
+        id: screenshot._id,
+        userId: screenshot.userId,
+        deviceId: screenshot.deviceId,
+        imageUrl: screenshot.imageUrl,
+        timestamp: screenshot.timestamp,
+        createdAt: screenshot.createdAt,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
 
-      return res.status(201).json({ success: true, data: screenshot });
-    } catch (error) {
-      console.error('[Backend] Screenshot upload error:', error);
-      return res.status(500).json({ success: false, message: 'Unable to upload screenshot' });
-    }
-  });
-});
+router.post(
+  '/',
+  screenshotUpload.single('screenshot'),
+  logScreenshotRequest,
+  validateScreenshotRequest,
+  createScreenshot,
+  handleMulterError
+);
 
 router.get('/:userId', async (req, res) => {
   try {
@@ -103,6 +109,7 @@ router.get('/:userId', async (req, res) => {
     const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
 
     const screenshots = await Screenshot.find({ userId: String(userId).trim() })
+      .select('userId deviceId imageUrl timestamp createdAt')
       .sort({ timestamp: -1 })
       .limit(limit)
       .lean();
@@ -113,5 +120,7 @@ router.get('/:userId', async (req, res) => {
     res.status(500).json({ success: false, message: 'Unable to fetch screenshots' });
   }
 });
+
+router.use(handleMulterError);
 
 module.exports = router;
