@@ -3,25 +3,16 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cors = require('cors');
-const fs = require('fs');
-const path = require('path');
+const screenshotsRouter = require('./routes/screenshots');
 require('dotenv').config();
 
 const app = express();
 const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-key-change-in-production';
 const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://foodzyAdmin:7Fm7KQh5dtbkhyrG@cluster0.f0puutl.mongodb.net/FoodzyDB?retryWrites=true&w=majority';
-const uploadsDir = path.join(__dirname, 'uploads');
-const screenshotsDir = path.join(uploadsDir, 'screenshots');
 
 app.set('trust proxy', 1);
 app.use(cors());
 app.use(express.json());
-
-if (!fs.existsSync(screenshotsDir)) {
-  fs.mkdirSync(screenshotsDir, { recursive: true });
-}
-
-app.use('/uploads', express.static(uploadsDir));
 
 mongoose.connect(MONGO_URI)
   .then(async () => {
@@ -65,20 +56,6 @@ const trackingSchema = new mongoose.Schema({
 
 const TrackingEntry = mongoose.model('TrackingEntry', trackingSchema);
 
-const screenshotSchema = new mongoose.Schema({
-  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-  userEmail: { type: String, trim: true, lowercase: true, default: 'unknown' },
-  app: { type: String, trim: true, default: 'Unknown' },
-  title: { type: String, trim: true, default: 'No title' },
-  filename: { type: String, required: true, trim: true },
-  imagePath: { type: String, required: true, trim: true },
-  imageUrl: { type: String, required: true, trim: true },
-  timestamp: { type: Date, required: true },
-  createdAt: { type: Date, default: Date.now },
-});
-
-const Screenshot = mongoose.model('Screenshot', screenshotSchema);
-
 async function seedTestUser() {
   try {
     const email = 'usman1@zikzak.site';
@@ -109,10 +86,6 @@ function createAuthToken(user) {
 function extractToken(req) {
   const authHeader = req.headers.authorization || '';
   return authHeader.startsWith('Bearer ') ? authHeader.substring(7) : null;
-}
-
-function getPublicBaseUrl(req) {
-  return `${req.protocol}://${req.get('host')}`;
 }
 
 function normalizeIdentifier(value) {
@@ -165,58 +138,6 @@ app.post('/api/tracking', async (req, res) => {
   } catch (error) {
     console.error('[Backend] Tracking save error:', error);
     res.status(500).json({ success: false, message: 'Unable to save tracking data' });
-  }
-});
-
-app.post('/api/screenshots', async (req, res) => {
-  try {
-    const authUser = await getAuthenticatedUser(req);
-    const imageBase64 = String(req.body.imageBase64 || '').trim();
-
-    if (!imageBase64) {
-      return res.status(400).json({ success: false, message: 'Screenshot image is required' });
-    }
-
-    const userEmail = authUser?.email
-      ? String(authUser.email).toLowerCase()
-      : normalizeIdentifier(req.body.userEmail) || 'unknown';
-    const timestamp = req.body.timestamp ? new Date(req.body.timestamp) : new Date();
-    const filename = req.body.filename || `screenshot-${Date.now()}.png`;
-    const safeUser = userEmail.replace(/[^a-z0-9._-]/gi, '_');
-    const userDir = path.join(screenshotsDir, safeUser);
-
-    if (!fs.existsSync(userDir)) {
-      fs.mkdirSync(userDir, { recursive: true });
-    }
-
-    const filePath = path.join(userDir, filename);
-    fs.writeFileSync(filePath, Buffer.from(imageBase64, 'base64'));
-
-    const relativePath = path.relative(uploadsDir, filePath).replace(/\\/g, '/');
-    const imageUrl = `${getPublicBaseUrl(req)}/uploads/${relativePath}`;
-
-    const screenshot = await Screenshot.create({
-      userId: authUser?._id || null,
-      userEmail,
-      app: req.body.app || 'Unknown',
-      title: req.body.title || 'No title',
-      filename,
-      imagePath: filePath,
-      imageUrl,
-      timestamp,
-    });
-
-    if (authUser) {
-      await User.findByIdAndUpdate(authUser._id, {
-        lastSeenAt: new Date(),
-        lastScreenshotAt: timestamp,
-      });
-    }
-
-    res.status(201).json({ success: true, data: screenshot });
-  } catch (error) {
-    console.error('[Backend] Screenshot save error:', error);
-    res.status(500).json({ success: false, message: 'Unable to save screenshot' });
   }
 });
 
@@ -302,28 +223,7 @@ app.get('/api/tracking/user/:identifier', async (req, res) => {
   }
 });
 
-app.get('/api/screenshots', async (req, res) => {
-  try {
-    const screenshots = await Screenshot.find({}).sort({ timestamp: -1 }).lean();
-    res.json({ success: true, data: screenshots });
-  } catch (error) {
-    console.error('[Backend] Get screenshots error:', error);
-    res.status(500).json({ success: false, message: 'Unable to fetch screenshots' });
-  }
-});
-
-app.get('/api/screenshots/user/:identifier', async (req, res) => {
-  try {
-    const identifier = normalizeIdentifier(req.params.identifier);
-    const screenshots = await Screenshot.find({
-      userEmail: identifier,
-    }).sort({ timestamp: -1 }).lean();
-    res.json({ success: true, data: screenshots });
-  } catch (error) {
-    console.error('[Backend] Get user screenshots error:', error);
-    res.status(500).json({ success: false, message: 'Unable to fetch user screenshots' });
-  }
-});
+app.use('/api/screenshots', screenshotsRouter);
 
 app.get('/api/tracking/summary', async (req, res) => {
   try {
