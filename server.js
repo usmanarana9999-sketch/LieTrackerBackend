@@ -83,6 +83,16 @@ const trackingSchema = new mongoose.Schema({
   title: { type: String, required: true, trim: true },
   url: { type: String, trim: true, default: null },
   duration: { type: Number, required: true, min: 0 },
+  activeDuration: { type: Number, default: 0, min: 0 },
+  inactiveDuration: { type: Number, default: 0, min: 0 },
+  keystrokes: { type: Number, default: 0, min: 0 },
+  mouseClicks: { type: Number, default: 0, min: 0 },
+  mouseMovements: { type: Number, default: 0, min: 0 },
+  activityEvents: { type: Number, default: 0, min: 0 },
+  activityFrequency: { type: Number, default: 0, min: 0 },
+  productivityScore: { type: Number, default: 0, min: 0 },
+  classification: { type: String, trim: true, enum: ['active', 'idle'], default: 'active' },
+  sessionId: { type: String, trim: true, default: null },
   userEmail: { type: String, trim: true, lowercase: true, default: 'unknown' },
   timestamp: { type: Date, required: true },
   createdAt: { type: Date, default: Date.now },
@@ -153,16 +163,51 @@ app.post('/api/tracking', async (req, res) => {
       ? String(authUser.email).toLowerCase()
       : normalizeIdentifier(req.body.userEmail) || 'unknown';
 
-    const mappedEntries = entries.map((entry) => ({
-      userId: authUser?._id || null,
-      deviceId: String(entry.deviceId || 'unknown-device').trim() || 'unknown-device',
-      app: entry.app || 'Unknown',
-      title: entry.title || 'No title',
-      url: entry.url ? String(entry.url).trim() : null,
-      duration: Number(entry.duration) || 0,
-      userEmail: requestUserEmail,
-      timestamp: entry.timestamp ? new Date(entry.timestamp) : new Date(),
-    }));
+    const mappedEntries = entries.map((entry) => {
+      const duration = Math.max(0, Number(entry.duration) || 0);
+      const classification = entry.classification === 'idle' ? 'idle' : 'active';
+      let activeDuration = Math.max(0, Number(entry.activeDuration) || 0);
+      let inactiveDuration = Math.max(0, Number(entry.inactiveDuration) || 0);
+
+      if (activeDuration === 0 && inactiveDuration === 0 && duration > 0) {
+        if (classification === 'idle') {
+          inactiveDuration = duration;
+        } else {
+          activeDuration = duration;
+        }
+      }
+
+      if (activeDuration + inactiveDuration > duration) {
+        const overflow = activeDuration + inactiveDuration - duration;
+        inactiveDuration = Math.max(0, inactiveDuration - overflow);
+      }
+
+      const trackedDuration = activeDuration + inactiveDuration;
+      const productivityScore = trackedDuration
+        ? Number(((activeDuration / trackedDuration) * 100).toFixed(2))
+        : Math.max(0, Number(entry.productivityScore) || 0);
+
+      return {
+        userId: authUser?._id || null,
+        deviceId: String(entry.deviceId || 'unknown-device').trim() || 'unknown-device',
+        app: entry.app || 'Unknown',
+        title: entry.title || 'No title',
+        url: entry.url ? String(entry.url).trim() : null,
+        duration,
+        activeDuration,
+        inactiveDuration,
+        keystrokes: Math.max(0, Number(entry.keystrokes) || 0),
+        mouseClicks: Math.max(0, Number(entry.mouseClicks) || 0),
+        mouseMovements: Math.max(0, Number(entry.mouseMovements) || 0),
+        activityEvents: Math.max(0, Number(entry.activityEvents) || 0),
+        activityFrequency: Math.max(0, Number(entry.activityFrequency) || 0),
+        productivityScore,
+        classification,
+        sessionId: entry.sessionId ? String(entry.sessionId).trim() : null,
+        userEmail: requestUserEmail,
+        timestamp: entry.timestamp ? new Date(entry.timestamp) : new Date(),
+      };
+    });
 
     const saved = await TrackingEntry.insertMany(mappedEntries);
     if (authUser) {
@@ -266,6 +311,11 @@ app.get('/api/tracking/summary', async (req, res) => {
         $group: {
           _id: '$userEmail',
           totalDuration: { $sum: '$duration' },
+          activeDuration: { $sum: '$activeDuration' },
+          inactiveDuration: { $sum: '$inactiveDuration' },
+          keystrokes: { $sum: '$keystrokes' },
+          mouseClicks: { $sum: '$mouseClicks' },
+          activityEvents: { $sum: '$activityEvents' },
           entries: { $sum: 1 },
         },
       },
@@ -273,6 +323,11 @@ app.get('/api/tracking/summary', async (req, res) => {
         $project: {
           userEmail: '$_id',
           totalDuration: 1,
+          activeDuration: 1,
+          inactiveDuration: 1,
+          keystrokes: 1,
+          mouseClicks: 1,
+          activityEvents: 1,
           entries: 1,
           _id: 0,
         },
@@ -285,6 +340,8 @@ app.get('/api/tracking/summary', async (req, res) => {
         $group: {
           _id: '$app',
           totalDuration: { $sum: '$duration' },
+          activeDuration: { $sum: '$activeDuration' },
+          inactiveDuration: { $sum: '$inactiveDuration' },
           entries: { $sum: 1 },
         },
       },
@@ -292,6 +349,8 @@ app.get('/api/tracking/summary', async (req, res) => {
         $project: {
           app: '$_id',
           totalDuration: 1,
+          activeDuration: 1,
+          inactiveDuration: 1,
           entries: 1,
           _id: 0,
         },
