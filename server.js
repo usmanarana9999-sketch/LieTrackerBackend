@@ -136,6 +136,11 @@ function normalizeIdentifier(value) {
   return String(value || '').trim().toLowerCase();
 }
 
+function normalizeObjectId(value) {
+  const normalized = String(value || '').trim();
+  return normalized || '';
+}
+
 async function getAuthenticatedUser(req) {
   const token = extractToken(req);
   if (!token) {
@@ -292,9 +297,20 @@ app.get('/api/tracking', async (req, res) => {
 app.get('/api/tracking/user/:identifier', async (req, res) => {
   try {
     const identifier = normalizeIdentifier(req.params.identifier);
-    const entries = await TrackingEntry.find({
-      userEmail: identifier,
-    }).sort({ timestamp: -1 }).lean();
+    const rawIdentifier = normalizeObjectId(req.params.identifier);
+    const userScopedQuery = [];
+
+    if (identifier) {
+      userScopedQuery.push({ userEmail: identifier });
+    }
+
+    if (rawIdentifier && mongoose.Types.ObjectId.isValid(rawIdentifier)) {
+      userScopedQuery.push({ userId: new mongoose.Types.ObjectId(rawIdentifier) });
+    }
+
+    const entries = await TrackingEntry.find(
+      userScopedQuery.length > 1 ? { $or: userScopedQuery } : (userScopedQuery[0] || {})
+    ).sort({ timestamp: -1 }).lean();
     res.json({ success: true, data: entries });
   } catch (error) {
     console.error('[Backend] Get user tracking error:', error);
