@@ -141,6 +141,22 @@ function normalizeObjectId(value) {
   return normalized || '';
 }
 
+function buildUserScopedQuery(identifier) {
+  const normalizedIdentifier = normalizeIdentifier(identifier);
+  const rawIdentifier = normalizeObjectId(identifier);
+  const userScopedQuery = [];
+
+  if (normalizedIdentifier) {
+    userScopedQuery.push({ userEmail: normalizedIdentifier });
+  }
+
+  if (rawIdentifier && mongoose.Types.ObjectId.isValid(rawIdentifier)) {
+    userScopedQuery.push({ userId: new mongoose.Types.ObjectId(rawIdentifier) });
+  }
+
+  return userScopedQuery.length > 1 ? { $or: userScopedQuery } : (userScopedQuery[0] || {});
+}
+
 async function getAuthenticatedUser(req) {
   const token = extractToken(req);
   if (!token) {
@@ -296,25 +312,98 @@ app.get('/api/tracking', async (req, res) => {
 
 app.get('/api/tracking/user/:identifier', async (req, res) => {
   try {
-    const identifier = normalizeIdentifier(req.params.identifier);
-    const rawIdentifier = normalizeObjectId(req.params.identifier);
-    const userScopedQuery = [];
-
-    if (identifier) {
-      userScopedQuery.push({ userEmail: identifier });
-    }
-
-    if (rawIdentifier && mongoose.Types.ObjectId.isValid(rawIdentifier)) {
-      userScopedQuery.push({ userId: new mongoose.Types.ObjectId(rawIdentifier) });
-    }
-
-    const entries = await TrackingEntry.find(
-      userScopedQuery.length > 1 ? { $or: userScopedQuery } : (userScopedQuery[0] || {})
-    ).sort({ timestamp: -1 }).lean();
+    const entries = await TrackingEntry.find(buildUserScopedQuery(req.params.identifier))
+      .sort({ timestamp: -1 })
+      .lean();
     res.json({ success: true, data: entries });
   } catch (error) {
     console.error('[Backend] Get user tracking error:', error);
     res.status(500).json({ success: false, message: 'Unable to fetch user tracking data' });
+  }
+});
+
+app.post('/api/tracking/manual', async (req, res) => {
+  try {
+    const {
+      userId,
+      userEmail,
+      fromTime,
+      toTime,
+      date,
+      project,
+      task,
+      taskName,
+    } = req.body || {};
+
+    const normalizedUserEmail = normalizeIdentifier(userEmail);
+    const normalizedTaskName = String(taskName || '').trim();
+    const normalizedProject = String(project || '').trim() || 'Default';
+    const normalizedTask = String(task || '').trim() || 'Add New';
+
+    if ((!userId || !String(userId).trim()) && !normalizedUserEmail) {
+      return res.status(400).json({ success: false, message: 'A valid user is required.' });
+    }
+
+    if (!date || !fromTime || !toTime || !normalizedTaskName) {
+      return res.status(400).json({ success: false, message: 'Date, time range, and task name are required.' });
+    }
+
+    const startedAt = new Date(`${date}T${fromTime}:00`);
+    const endedAt = new Date(`${date}T${toTime}:00`);
+
+    if (Number.isNaN(startedAt.getTime()) || Number.isNaN(endedAt.getTime()) || endedAt <= startedAt) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid manual time range.' });
+    }
+
+    const duration = endedAt.getTime() - startedAt.getTime();
+    const user = await User.findOne(buildUserScopedQuery(userId || normalizedUserEmail)).lean();
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found for manual time entry.' });
+    }
+
+    const manualEntry = await TrackingEntry.create({
+      userId: user._id,
+      deviceId: 'manual-entry',
+      app: normalizedProject,
+      title: `${normalizedTask}: ${normalizedTaskName}`,
+      url: null,
+      duration,
+      activeDuration: duration,
+      inactiveDuration: 0,
+      keystrokes: 0,
+      mouseClicks: 0,
+      mouseMovements: 0,
+      activityEvents: 0,
+      activityFrequency: 0,
+      productivityScore: 100,
+      classification: 'active',
+      sessionId: 'manual-entry',
+      userEmail: user.email,
+      timestamp: startedAt,
+    });
+
+    await User.findByIdAndUpdate(user._id, { lastSeenAt: new Date() });
+
+    res.status(201).json({
+      success: true,
+      data: {
+        id: manualEntry._id,
+        userId: manualEntry.userId,
+        userEmail: manualEntry.userEmail,
+        duration: manualEntry.duration,
+        activeDuration: manualEntry.activeDuration,
+        date,
+        fromTime,
+        toTime,
+        project: normalizedProject,
+        task: normalizedTask,
+        taskName: normalizedTaskName,
+      },
+    });
+  } catch (error) {
+    console.error('[Backend] Manual tracking save error:', error);
+    res.status(500).json({ success: false, message: 'Unable to save manual time' });
   }
 });
 
