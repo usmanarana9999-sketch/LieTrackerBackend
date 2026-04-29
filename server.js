@@ -157,6 +157,22 @@ function buildUserScopedQuery(identifier) {
   return userScopedQuery.length > 1 ? { $or: userScopedQuery } : (userScopedQuery[0] || {});
 }
 
+function buildUserLookupQuery({ userId, userEmail }) {
+  const normalizedUserEmail = normalizeIdentifier(userEmail);
+  const normalizedUserId = normalizeObjectId(userId);
+  const userLookupQuery = [];
+
+  if (normalizedUserEmail) {
+    userLookupQuery.push({ email: normalizedUserEmail });
+  }
+
+  if (normalizedUserId && mongoose.Types.ObjectId.isValid(normalizedUserId)) {
+    userLookupQuery.push({ _id: new mongoose.Types.ObjectId(normalizedUserId) });
+  }
+
+  return userLookupQuery.length > 1 ? { $or: userLookupQuery } : (userLookupQuery[0] || {});
+}
+
 async function getAuthenticatedUser(req) {
   const token = extractToken(req);
   if (!token) {
@@ -356,7 +372,10 @@ app.post('/api/tracking/manual', async (req, res) => {
     }
 
     const duration = endedAt.getTime() - startedAt.getTime();
-    const user = await User.findOne(buildUserScopedQuery(userId || normalizedUserEmail)).lean();
+    const user = await User.findOne(buildUserLookupQuery({
+      userId,
+      userEmail: normalizedUserEmail,
+    })).lean();
 
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found for manual time entry.' });
