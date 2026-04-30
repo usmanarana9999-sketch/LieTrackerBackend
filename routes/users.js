@@ -5,7 +5,7 @@ const router = express.Router();
 
 router.get('/', async (req, res) => {
   try {
-    const users = await User.find({}, 'username email createdAt lastSeenAt lastScreenshotAt').sort({ createdAt: -1 });
+    const users = await User.find({}, 'username email department designation createdAt lastSeenAt lastScreenshotAt').sort({ createdAt: -1 });
     res.json({ success: true, data: users });
   } catch (error) {
     console.error('[Backend] Get users error:', error);
@@ -15,10 +15,10 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
   try {
-    const { username, email, password } = req.body;
+    const { username, email, password, department, designation } = req.body;
 
-    if (!username || !email || !password) {
-      return res.status(400).json({ success: false, message: 'Please provide username, email and password' });
+    if (!username || !email || !password || !department || !designation) {
+      return res.status(400).json({ success: false, message: 'Please provide username, email, password, department and designation' });
     }
 
     if (String(password).length < 6) {
@@ -27,6 +27,12 @@ router.post('/', async (req, res) => {
 
     const normalizedUsername = String(username).trim();
     const normalizedEmail = String(email).trim().toLowerCase();
+    const normalizedDepartment = String(department).trim();
+    const normalizedDesignation = String(designation).trim();
+
+    if (!normalizedDepartment || !normalizedDesignation) {
+      return res.status(400).json({ success: false, message: 'Department and designation are required' });
+    }
 
     const existingUser = await User.findOne({
       $or: [{ email: normalizedEmail }, { username: normalizedUsername }],
@@ -40,6 +46,8 @@ router.post('/', async (req, res) => {
       username: normalizedUsername,
       email: normalizedEmail,
       password: String(password),
+      department: normalizedDepartment,
+      designation: normalizedDesignation,
     });
 
     await user.save();
@@ -51,6 +59,8 @@ router.post('/', async (req, res) => {
         id: user._id,
         username: user.username,
         email: user.email,
+        department: user.department,
+        designation: user.designation,
         createdAt: user.createdAt,
         lastSeenAt: user.lastSeenAt,
         lastScreenshotAt: user.lastScreenshotAt,
