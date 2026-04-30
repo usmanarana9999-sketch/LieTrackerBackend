@@ -118,9 +118,21 @@ router.post(
 router.get('/:userId', async (req, res) => {
   try {
     const { userId } = req.params;
-    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 200);
+    const date = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+    const query = { userId: String(userId).trim() };
 
-    const screenshots = await Screenshot.find({ userId: String(userId).trim() })
+    if (date) {
+      const start = new Date(`${date}T00:00:00`);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
+
+      if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
+        query.timestamp = { $gte: start, $lt: end };
+      }
+    }
+
+    const screenshots = await Screenshot.find(query)
       .select('userId deviceId imageUrl timestamp createdAt')
       .sort({ timestamp: -1 })
       .limit(limit)
