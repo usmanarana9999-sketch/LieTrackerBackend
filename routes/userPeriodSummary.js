@@ -1,11 +1,14 @@
 const express = require('express');
-const { getUserPeriodSummary } = require('../modules/user-period-summary/userPeriodSummary.service');
+const { getUserPeriodSummaryWithOptions } = require('../modules/user-period-summary/userPeriodSummary.service');
 
 const router = express.Router();
 
 router.get('/:identifier', async (req, res) => {
   try {
-    const data = await getUserPeriodSummary(req.params.identifier);
+    const data = await getUserPeriodSummaryWithOptions(req.params.identifier, {
+      startDate: req.query.startDate,
+      endDate: req.query.endDate,
+    });
 
     if (!data.user) {
       return res.status(404).json({

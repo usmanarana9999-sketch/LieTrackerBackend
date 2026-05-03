@@ -42,6 +42,40 @@ function addMonths(dateValue, months) {
   );
 }
 
+function parseDateValue(value) {
+  if (!value || typeof value !== 'string') {
+    return null;
+  }
+
+  const trimmedValue = value.trim();
+  if (!trimmedValue) {
+    return null;
+  }
+
+  const parsedDate = new Date(trimmedValue);
+  if (Number.isNaN(parsedDate.getTime())) {
+    return null;
+  }
+
+  return getStartOfDay(parsedDate);
+}
+
+function buildSelectedRange({ startDate, endDate }) {
+  const start = parseDateValue(startDate);
+  const endDay = parseDateValue(endDate);
+
+  if (!start || !endDay) {
+    return null;
+  }
+
+  const end = addDays(endDay, 1);
+  if (start >= end) {
+    return null;
+  }
+
+  return { start, end };
+}
+
 function buildNamedRanges(now = new Date()) {
   const todayStart = getStartOfDay(now);
   const tomorrowStart = getEndOfDay(now);
@@ -67,5 +101,6 @@ function buildNamedRanges(now = new Date()) {
 }
 
 module.exports = {
+  buildSelectedRange,
   buildNamedRanges,
 };

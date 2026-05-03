@@ -7,7 +7,7 @@ const {
   buildUserLookupQuery,
   buildUserScopedQuery,
 } = require('../../utils/tracking');
-const { buildNamedRanges } = require('./dateRanges');
+const { buildNamedRanges, buildSelectedRange } = require('./dateRanges');
 
 const PERIOD_ORDER = [
   'today',
@@ -37,8 +37,9 @@ function buildRangeMatch(baseQuery, range) {
 function buildPeriodFacet(baseQuery, ranges) {
   const resolvedActiveDuration = buildResolvedActiveDurationExpression();
   const resolvedInactiveDuration = buildResolvedInactiveDurationExpression();
+  const periodKeys = ranges.selectedRange ? [...PERIOD_ORDER, 'selectedRange'] : PERIOD_ORDER;
 
-  return PERIOD_ORDER.reduce((facet, periodKey) => {
+  return periodKeys.reduce((facet, periodKey) => {
     facet[periodKey] = [
       { $match: buildRangeMatch(baseQuery, ranges[periodKey]) },
       {
@@ -131,7 +132,17 @@ function finalizePeriodSummary(identifier, periodKey, range, aggregateResult) {
 }
 
 async function getUserPeriodSummary(identifier) {
+  return getUserPeriodSummaryWithOptions(identifier, {});
+}
+
+async function getUserPeriodSummaryWithOptions(identifier, options = {}) {
   const ranges = buildNamedRanges(new Date());
+  const selectedRange = buildSelectedRange(options);
+
+  if (selectedRange) {
+    ranges.selectedRange = selectedRange;
+  }
+
   const userQuery = buildUserScopedQuery(identifier);
   const lookupQuery = buildUserLookupQuery({
     userId: identifier,
@@ -161,6 +172,15 @@ async function getUserPeriodSummary(identifier) {
     return result;
   }, {});
 
+  if (selectedRange) {
+    periods.selectedRange = finalizePeriodSummary(
+      normalizedIdentifier,
+      'selectedRange',
+      selectedRange,
+      aggregateBuckets.selectedRange?.[0]
+    );
+  }
+
   return {
     generatedAt: new Date().toISOString(),
     user: user
@@ -182,4 +202,5 @@ async function getUserPeriodSummary(identifier) {
 module.exports = {
   PERIOD_ORDER,
   getUserPeriodSummary,
+  getUserPeriodSummaryWithOptions,
 };
