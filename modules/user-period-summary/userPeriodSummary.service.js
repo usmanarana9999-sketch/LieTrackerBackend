@@ -147,6 +147,7 @@ async function getUserPeriodSummaryWithOptions(identifier, options = {}) {
   const lookupQuery = buildUserLookupQuery({
     userId: identifier,
     userEmail: identifier,
+    username: identifier,
   });
 
   const [user, aggregates] = await Promise.all([
