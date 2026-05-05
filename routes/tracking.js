@@ -43,8 +43,14 @@ router.post('/', async (req, res) => {
 
       if (activeDuration + inactiveDuration > duration) {
         const overflow = activeDuration + inactiveDuration - duration;
-        inactiveDuration = Math.max(0, inactiveDuration - overflow);
+        if (inactiveDuration >= activeDuration) {
+          inactiveDuration = Math.max(0, inactiveDuration - overflow);
+        } else {
+          activeDuration = Math.max(0, activeDuration - overflow);
+        }
       }
+      activeDuration = Math.min(activeDuration, duration);
+      inactiveDuration = Math.min(inactiveDuration, duration);
 
       const trackedDuration = activeDuration + inactiveDuration;
       const productivityScore = trackedDuration

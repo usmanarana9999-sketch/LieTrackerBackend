@@ -20,11 +20,12 @@ function buildResolvedActiveDurationExpression() {
         duration: { $ifNull: ['$duration', 0] },
         activeDuration: { $ifNull: ['$activeDuration', 0] },
         inactiveDuration: { $ifNull: ['$inactiveDuration', 0] },
+        combined: { $add: [{ $ifNull: ['$activeDuration', 0] }, { $ifNull: ['$inactiveDuration', 0] }] },
       },
       in: {
         $cond: [
-          { $gt: [{ $add: ['$$activeDuration', '$$inactiveDuration'] }, 0] },
-          '$$activeDuration',
+          { $gt: ['$$combined', 0] },
+          { $min: ['$$activeDuration', '$$duration'] },
           {
             $cond: [
               { $eq: ['$classification', 'idle'] },
@@ -45,11 +46,12 @@ function buildResolvedInactiveDurationExpression() {
         duration: { $ifNull: ['$duration', 0] },
         activeDuration: { $ifNull: ['$activeDuration', 0] },
         inactiveDuration: { $ifNull: ['$inactiveDuration', 0] },
+        combined: { $add: [{ $ifNull: ['$activeDuration', 0] }, { $ifNull: ['$inactiveDuration', 0] }] },
       },
       in: {
         $cond: [
-          { $gt: [{ $add: ['$$activeDuration', '$$inactiveDuration'] }, 0] },
-          '$$inactiveDuration',
+          { $gt: ['$$combined', 0] },
+          { $min: ['$$inactiveDuration', { $max: [0, { $subtract: ['$$duration', { $min: ['$$activeDuration', '$$duration'] }] }] }] },
           {
             $cond: [
               { $eq: ['$classification', 'idle'] },
