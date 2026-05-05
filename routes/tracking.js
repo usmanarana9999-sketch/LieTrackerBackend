@@ -5,7 +5,7 @@ const User = require('../models/User');
 const { getAuthenticatedUser } = require('../utils/auth');
 const { clearSummaryCache, withCachedSummary } = require('../services/summaryCache');
 const { normalizeIdentifier, clampNumber, getPaginationParams } = require('../utils/common');
-const { getDateRangeForRecentDays, getDateBoundsFromQuery, getDayKey } = require('../utils/date');
+const { TRACKING_TIME_ZONE, getDateRangeForRecentDays, getDateBoundsFromQuery, getDayKey } = require('../utils/date');
 const {
   buildResolvedActiveDurationExpression,
   buildResolvedInactiveDurationExpression,
@@ -283,6 +283,7 @@ router.get('/user/:identifier/summary', async (req, res) => {
                 $dateToString: {
                   format: '%Y-%m-%d',
                   date: '$timestamp',
+                  timezone: TRACKING_TIME_ZONE,
                 },
               },
               duration: { $sum: { $ifNull: ['$duration', 0] } },
@@ -332,6 +333,7 @@ router.get('/user/:identifier/summary', async (req, res) => {
                 $dateToString: {
                   format: '%Y-%m-%d',
                   date: '$timestamp',
+                  timezone: TRACKING_TIME_ZONE,
                 },
               },
               count: { $sum: 1 },
