@@ -27,7 +27,7 @@ router.post('/', async (req, res) => {
       ? String(authUser.email).toLowerCase()
       : normalizeIdentifier(req.body.userEmail) || 'unknown';
 
-    const mappedEntries = entries.map((entry) => {
+    const mappedEntries = await Promise.all(entries.map(async (entry) => {
       const duration = Math.max(0, Number(entry.duration) || 0);
       const classification = entry.classification === 'idle' ? 'idle' : 'active';
       let activeDuration = Math.max(0, Number(entry.activeDuration) || 0);
@@ -57,8 +57,19 @@ router.post('/', async (req, res) => {
         ? Number(((activeDuration / trackedDuration) * 100).toFixed(2))
         : Math.max(0, Number(entry.productivityScore) || 0);
 
+      let userId = authUser?._id;
+      let username = authUser?.username || 'unknown';
+
+      if (!userId && requestUserEmail && requestUserEmail !== 'unknown') {
+        const matchedUser = await User.findOne({ email: requestUserEmail }).select('_id username').lean();
+        if (matchedUser) {
+          userId = matchedUser._id;
+          username = matchedUser.username;
+        }
+      }
+
       return {
-        userId: authUser?._id || null,
+        userId: userId || null,
         deviceId: String(entry.deviceId || 'unknown-device').trim() || 'unknown-device',
         app: entry.app || 'Unknown',
         title: entry.title || 'No title',
@@ -75,10 +86,10 @@ router.post('/', async (req, res) => {
         classification,
         sessionId: entry.sessionId ? String(entry.sessionId).trim() : null,
         userEmail: requestUserEmail,
-        username: authUser?.username || 'unknown',
+        username,
         timestamp: entry.timestamp ? new Date(entry.timestamp) : new Date(),
       };
-    });
+    }));
 
     const saved = await TrackingEntry.insertMany(mappedEntries);
     clearSummaryCache();
