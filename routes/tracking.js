@@ -69,6 +69,7 @@ router.post('/', async (req, res) => {
         classification,
         sessionId: entry.sessionId ? String(entry.sessionId).trim() : null,
         userEmail: requestUserEmail,
+        username: authUser?.username || 'unknown',
         timestamp: entry.timestamp ? new Date(entry.timestamp) : new Date(),
       };
     });
@@ -182,6 +183,15 @@ router.post('/manual', async (req, res) => {
     }
 
     const duration = endedAt.getTime() - startedAt.getTime();
+    const inactiveDuration = Math.min(
+      duration,
+      Math.max(0, Number(req.body.inactiveDuration) || 0)
+    );
+    const mouseClicks = Math.max(0, Number(req.body.mouseClicks) || 0);
+    const mouseMovements = Math.max(0, Number(req.body.mouseMovements) || 0);
+    const keystrokes = Math.max(0, Number(req.body.keystrokes) || 0);
+    const activeDuration = Math.max(0, duration - inactiveDuration);
+
     const user = await User.findOne(buildUserLookupQuery({
       userId,
       userEmail: normalizedUserEmail,
@@ -191,6 +201,9 @@ router.post('/manual', async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found for manual time entry.' });
     }
 
+    const productivityScore = duration > 0 ? Number(((activeDuration / duration) * 100).toFixed(2)) : 0;
+    const classification = activeDuration === 0 && inactiveDuration > 0 ? 'idle' : 'active';
+
     const manualEntry = await TrackingEntry.create({
       userId: user._id,
       deviceId: 'manual-entry',
@@ -198,15 +211,15 @@ router.post('/manual', async (req, res) => {
       title: `${normalizedTask}: ${normalizedTaskName}`,
       url: null,
       duration,
-      activeDuration: duration,
-      inactiveDuration: 0,
-      keystrokes: 0,
-      mouseClicks: 0,
-      mouseMovements: 0,
+      activeDuration,
+      inactiveDuration,
+      keystrokes,
+      mouseClicks,
+      mouseMovements,
       activityEvents: 0,
       activityFrequency: 0,
-      productivityScore: 100,
-      classification: 'active',
+      productivityScore,
+      classification,
       sessionId: 'manual-entry',
       userEmail: user.email,
       timestamp: startedAt,
@@ -251,6 +264,7 @@ router.get('/user/:identifier/summary', async (req, res) => {
         User.findOne(buildUserLookupQuery({
           userId: req.params.identifier,
           userEmail: req.params.identifier,
+          username: req.params.identifier,
         }))
           .select('_id email username createdAt lastSeenAt lastScreenshotAt')
           .lean(),

@@ -65,6 +65,7 @@ function buildUserScopedQuery(identifier) {
 
   if (normalizedIdentifier) {
     userScopedQuery.push({ userEmail: normalizedIdentifier });
+    userScopedQuery.push({ username: normalizedIdentifier });
   }
 
   if (rawIdentifier && mongoose.Types.ObjectId.isValid(rawIdentifier)) {
@@ -74,13 +75,18 @@ function buildUserScopedQuery(identifier) {
   return userScopedQuery.length > 1 ? { $or: userScopedQuery } : (userScopedQuery[0] || {});
 }
 
-function buildUserLookupQuery({ userId, userEmail }) {
+function buildUserLookupQuery({ userId, userEmail, username }) {
   const normalizedUserEmail = normalizeIdentifier(userEmail);
+  const normalizedUsername = normalizeIdentifier(username);
   const normalizedUserId = normalizeObjectId(userId);
   const userLookupQuery = [];
 
   if (normalizedUserEmail) {
     userLookupQuery.push({ email: normalizedUserEmail });
+  }
+
+  if (normalizedUsername) {
+    userLookupQuery.push({ username: normalizedUsername });
   }
 
   if (normalizedUserId && mongoose.Types.ObjectId.isValid(normalizedUserId)) {
