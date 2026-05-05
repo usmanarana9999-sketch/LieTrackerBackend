@@ -456,13 +456,16 @@ router.get('/user/:identifier/activity', async (req, res) => {
 router.get('/summary', async (req, res) => {
   try {
     const summary = await withCachedSummary('tracking-summary', async () => {
+      const resolvedActiveDuration = buildResolvedActiveDurationExpression();
+      const resolvedInactiveDuration = buildResolvedInactiveDurationExpression();
+
       const userSummary = await TrackingEntry.aggregate([
         {
           $group: {
             _id: '$userEmail',
             totalDuration: { $sum: '$duration' },
-            activeDuration: { $sum: '$activeDuration' },
-            inactiveDuration: { $sum: '$inactiveDuration' },
+            activeDuration: { $sum: resolvedActiveDuration },
+            inactiveDuration: { $sum: resolvedInactiveDuration },
             keystrokes: { $sum: '$keystrokes' },
             mouseClicks: { $sum: '$mouseClicks' },
             mouseMovements: { $sum: '$mouseMovements' },
@@ -492,8 +495,8 @@ router.get('/summary', async (req, res) => {
           $group: {
             _id: '$app',
             totalDuration: { $sum: '$duration' },
-            activeDuration: { $sum: '$activeDuration' },
-            inactiveDuration: { $sum: '$inactiveDuration' },
+            activeDuration: { $sum: resolvedActiveDuration },
+            inactiveDuration: { $sum: resolvedInactiveDuration },
             entries: { $sum: 1 },
           },
         },
