@@ -147,7 +147,7 @@ class PerformanceCalculator {
     );
 
     return {
-      username: String(normalizedInput.username || "").trim(),
+      userId: String(normalizedInput.userId || "").trim(),
       scores,
       finalScore,
       rating: getRating(finalScore),

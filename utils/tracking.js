@@ -1,18 +1,6 @@
 const mongoose = require('mongoose');
 const { normalizeIdentifier, normalizeObjectId } = require('./common');
 
-function escapeRegExp(value) {
-  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function createCaseInsensitiveExactRegex(value) {
-  const trimmed = String(value || '').trim();
-  if (!trimmed) {
-    return null;
-  }
-  return new RegExp(`^${escapeRegExp(trimmed)}$`, 'i');
-}
-
 function buildResolvedActiveDurationExpression() {
   return {
     $let: {
@@ -20,12 +8,11 @@ function buildResolvedActiveDurationExpression() {
         duration: { $ifNull: ['$duration', 0] },
         activeDuration: { $ifNull: ['$activeDuration', 0] },
         inactiveDuration: { $ifNull: ['$inactiveDuration', 0] },
-        combined: { $add: [{ $ifNull: ['$activeDuration', 0] }, { $ifNull: ['$inactiveDuration', 0] }] },
       },
       in: {
         $cond: [
-          { $gt: ['$$combined', 0] },
-          { $min: ['$$activeDuration', '$$duration'] },
+          { $gt: [{ $add: ['$$activeDuration', '$$inactiveDuration'] }, 0] },
+          '$$activeDuration',
           {
             $cond: [
               { $eq: ['$classification', 'idle'] },
@@ -46,12 +33,11 @@ function buildResolvedInactiveDurationExpression() {
         duration: { $ifNull: ['$duration', 0] },
         activeDuration: { $ifNull: ['$activeDuration', 0] },
         inactiveDuration: { $ifNull: ['$inactiveDuration', 0] },
-        combined: { $add: [{ $ifNull: ['$activeDuration', 0] }, { $ifNull: ['$inactiveDuration', 0] }] },
       },
       in: {
         $cond: [
-          { $gt: ['$$combined', 0] },
-          { $min: ['$$inactiveDuration', { $max: [0, { $subtract: ['$$duration', { $min: ['$$activeDuration', '$$duration'] }] }] }] },
+          { $gt: [{ $add: ['$$activeDuration', '$$inactiveDuration'] }, 0] },
+          '$$inactiveDuration',
           {
             $cond: [
               { $eq: ['$classification', 'idle'] },
@@ -79,10 +65,6 @@ function buildUserScopedQuery(identifier) {
 
   if (normalizedIdentifier) {
     userScopedQuery.push({ userEmail: normalizedIdentifier });
-    const usernameRegex = createCaseInsensitiveExactRegex(identifier);
-    if (usernameRegex) {
-      userScopedQuery.push({ username: usernameRegex });
-    }
   }
 
   if (rawIdentifier && mongoose.Types.ObjectId.isValid(rawIdentifier)) {
@@ -92,18 +74,13 @@ function buildUserScopedQuery(identifier) {
   return userScopedQuery.length > 1 ? { $or: userScopedQuery } : (userScopedQuery[0] || {});
 }
 
-function buildUserLookupQuery({ userId, userEmail, username }) {
+function buildUserLookupQuery({ userId, userEmail }) {
   const normalizedUserEmail = normalizeIdentifier(userEmail);
   const normalizedUserId = normalizeObjectId(userId);
   const userLookupQuery = [];
 
   if (normalizedUserEmail) {
     userLookupQuery.push({ email: normalizedUserEmail });
-  }
-
-  const usernameRegex = createCaseInsensitiveExactRegex(username);
-  if (usernameRegex) {
-    userLookupQuery.push({ username: usernameRegex });
   }
 
   if (normalizedUserId && mongoose.Types.ObjectId.isValid(normalizedUserId)) {

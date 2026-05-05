@@ -3,7 +3,6 @@ const cloudinary = require('../config/cloudinary');
 const Screenshot = require('../models/Screenshot');
 const { screenshotUpload } = require('../config/multer');
 const { handleMulterError } = require('../middleware/uploadErrorHandler');
-const { getDateBoundsFromQuery } = require('../utils/date');
 
 const router = express.Router();
 
@@ -71,14 +70,6 @@ function validateScreenshotRequest(req, res, next) {
 async function createScreenshot(req, res, next) {
   try {
     const { userId, deviceId, timestamp } = req.screenshotMeta;
-
-    // Lookup user to get username
-    const user = await require('../models/User').findById(userId);
-    if (!user) {
-      res.status(400).json({ success: false, message: 'User not found' });
-      return;
-    }
-
     const uploaded = await uploadToCloudinary({
       buffer: req.file.buffer,
       userId,
@@ -86,7 +77,6 @@ async function createScreenshot(req, res, next) {
 
     const screenshot = await Screenshot.create({
       userId,
-      username: user.username,
       deviceId,
       imageUrl: uploaded.secure_url,
       publicId: uploaded.public_id,
@@ -98,7 +88,6 @@ async function createScreenshot(req, res, next) {
       data: {
         id: screenshot._id,
         userId: screenshot.userId,
-        username: screenshot.username,
         deviceId: screenshot.deviceId,
         imageUrl: screenshot.imageUrl,
         timestamp: screenshot.timestamp,
@@ -126,15 +115,17 @@ router.post(
   handleMulterError
 );
 
-router.get('/:username', async (req, res) => {
+router.get('/:userId', async (req, res) => {
   try {
-    const { username } = req.params;
+    const { userId } = req.params;
     const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 200);
     const date = typeof req.query.date === 'string' ? req.query.date.trim() : '';
-    const query = { username: String(username).trim() };
+    const query = { userId: String(userId).trim() };
 
     if (date) {
-      const { start, end } = getDateBoundsFromQuery(date);
+      const start = new Date(`${date}T00:00:00`);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
 
       if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
         query.timestamp = { $gte: start, $lt: end };
@@ -142,7 +133,7 @@ router.get('/:username', async (req, res) => {
     }
 
     const screenshots = await Screenshot.find(query)
-      .select('userId username deviceId imageUrl timestamp createdAt')
+      .select('userId deviceId imageUrl timestamp createdAt')
       .sort({ timestamp: -1 })
       .limit(limit)
       .lean();

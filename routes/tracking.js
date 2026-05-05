@@ -27,7 +27,7 @@ router.post('/', async (req, res) => {
       ? String(authUser.email).toLowerCase()
       : normalizeIdentifier(req.body.userEmail) || 'unknown';
 
-    const mappedEntries = await Promise.all(entries.map(async (entry) => {
+    const mappedEntries = entries.map((entry) => {
       const duration = Math.max(0, Number(entry.duration) || 0);
       const classification = entry.classification === 'idle' ? 'idle' : 'active';
       let activeDuration = Math.max(0, Number(entry.activeDuration) || 0);
@@ -43,33 +43,16 @@ router.post('/', async (req, res) => {
 
       if (activeDuration + inactiveDuration > duration) {
         const overflow = activeDuration + inactiveDuration - duration;
-        if (inactiveDuration >= activeDuration) {
-          inactiveDuration = Math.max(0, inactiveDuration - overflow);
-        } else {
-          activeDuration = Math.max(0, activeDuration - overflow);
-        }
+        inactiveDuration = Math.max(0, inactiveDuration - overflow);
       }
-      activeDuration = Math.min(activeDuration, duration);
-      inactiveDuration = Math.min(inactiveDuration, duration);
 
       const trackedDuration = activeDuration + inactiveDuration;
       const productivityScore = trackedDuration
         ? Number(((activeDuration / trackedDuration) * 100).toFixed(2))
         : Math.max(0, Number(entry.productivityScore) || 0);
 
-      let userId = authUser?._id;
-      let username = authUser?.username || 'unknown';
-
-      if (!userId && requestUserEmail && requestUserEmail !== 'unknown') {
-        const matchedUser = await User.findOne({ email: requestUserEmail }).select('_id username').lean();
-        if (matchedUser) {
-          userId = matchedUser._id;
-          username = matchedUser.username;
-        }
-      }
-
       return {
-        userId: userId || null,
+        userId: authUser?._id || null,
         deviceId: String(entry.deviceId || 'unknown-device').trim() || 'unknown-device',
         app: entry.app || 'Unknown',
         title: entry.title || 'No title',
@@ -86,10 +69,9 @@ router.post('/', async (req, res) => {
         classification,
         sessionId: entry.sessionId ? String(entry.sessionId).trim() : null,
         userEmail: requestUserEmail,
-        username,
         timestamp: entry.timestamp ? new Date(entry.timestamp) : new Date(),
       };
-    }));
+    });
 
     const saved = await TrackingEntry.insertMany(mappedEntries);
     clearSummaryCache();
@@ -200,15 +182,6 @@ router.post('/manual', async (req, res) => {
     }
 
     const duration = endedAt.getTime() - startedAt.getTime();
-    const inactiveDuration = Math.min(
-      duration,
-      Math.max(0, Number(req.body.inactiveDuration) || 0)
-    );
-    const mouseClicks = Math.max(0, Number(req.body.mouseClicks) || 0);
-    const mouseMovements = Math.max(0, Number(req.body.mouseMovements) || 0);
-    const keystrokes = Math.max(0, Number(req.body.keystrokes) || 0);
-    const activeDuration = Math.max(0, duration - inactiveDuration);
-
     const user = await User.findOne(buildUserLookupQuery({
       userId,
       userEmail: normalizedUserEmail,
@@ -218,9 +191,6 @@ router.post('/manual', async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found for manual time entry.' });
     }
 
-    const productivityScore = duration > 0 ? Number(((activeDuration / duration) * 100).toFixed(2)) : 0;
-    const classification = activeDuration === 0 && inactiveDuration > 0 ? 'idle' : 'active';
-
     const manualEntry = await TrackingEntry.create({
       userId: user._id,
       deviceId: 'manual-entry',
@@ -228,15 +198,15 @@ router.post('/manual', async (req, res) => {
       title: `${normalizedTask}: ${normalizedTaskName}`,
       url: null,
       duration,
-      activeDuration,
-      inactiveDuration,
-      keystrokes,
-      mouseClicks,
-      mouseMovements,
+      activeDuration: duration,
+      inactiveDuration: 0,
+      keystrokes: 0,
+      mouseClicks: 0,
+      mouseMovements: 0,
       activityEvents: 0,
       activityFrequency: 0,
-      productivityScore,
-      classification,
+      productivityScore: 100,
+      classification: 'active',
       sessionId: 'manual-entry',
       userEmail: user.email,
       timestamp: startedAt,
@@ -272,30 +242,18 @@ router.get('/user/:identifier/summary', async (req, res) => {
     const days = clampNumber(req.query.days, { minimum: 7, maximum: 90, fallback: 31 });
     const cacheKey = `user-summary:${req.params.identifier}:${days}`;
     const summary = await withCachedSummary(cacheKey, async () => {
+      const userQuery = buildUserScopedQuery(req.params.identifier);
       const range = getDateRangeForRecentDays(days);
       const resolvedActiveDuration = buildResolvedActiveDurationExpression();
       const resolvedInactiveDuration = buildResolvedInactiveDurationExpression();
 
-      const matchedUser = await User.findOne(buildUserLookupQuery({
-        userId: req.params.identifier,
-        userEmail: req.params.identifier,
-        username: req.params.identifier,
-      }))
-        .select('_id email username createdAt lastSeenAt lastScreenshotAt')
-        .lean();
-
-      if (!matchedUser) {
-        return {
-          daySummaries: [],
-          latestDayKey: null,
-          latestClassification: 'idle',
-          user: null,
-        };
-      }
-
-      const userQuery = { userId: matchedUser._id };
-
-      const [daySummaries, latestEntry] = await Promise.all([
+      const [matchedUser, daySummaries, latestEntry] = await Promise.all([
+        User.findOne(buildUserLookupQuery({
+          userId: req.params.identifier,
+          userEmail: req.params.identifier,
+        }))
+          .select('_id email username createdAt lastSeenAt lastScreenshotAt')
+          .lean(),
         TrackingEntry.aggregate([
           {
             $match: {
@@ -312,7 +270,6 @@ router.get('/user/:identifier/summary', async (req, res) => {
                 $dateToString: {
                   format: '%Y-%m-%d',
                   date: '$timestamp',
-                  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 },
               },
               duration: { $sum: { $ifNull: ['$duration', 0] } },
@@ -349,7 +306,7 @@ router.get('/user/:identifier/summary', async (req, res) => {
         ? await Screenshot.aggregate([
           {
             $match: {
-              username: matchedUser.username,
+              userId: String(matchedUser._id),
               timestamp: {
                 $gte: range.rangeStart,
                 $lt: range.rangeEnd,
@@ -362,7 +319,6 @@ router.get('/user/:identifier/summary', async (req, res) => {
                 $dateToString: {
                   format: '%Y-%m-%d',
                   date: '$timestamp',
-                  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 },
               },
               count: { $sum: 1 },
@@ -417,19 +373,7 @@ router.get('/user/:identifier/activity', async (req, res) => {
     const { start, end } = getDateBoundsFromQuery(date);
     const cacheKey = `user-activity:${req.params.identifier}:${date}:${limit}`;
     const activity = await withCachedSummary(cacheKey, async () => {
-      const matchedUser = await User.findOne(buildUserLookupQuery({
-        userId: req.params.identifier,
-        userEmail: req.params.identifier,
-        username: req.params.identifier,
-      }))
-        .select('_id email username')
-        .lean();
-
-      if (!matchedUser) {
-        return { applications: [], internetUsage: [] };
-      }
-
-      const userQuery = { userId: matchedUser._id };
+      const userQuery = buildUserScopedQuery(req.params.identifier);
       const matchStage = {
         ...userQuery,
         timestamp: { $gte: start, $lt: end },

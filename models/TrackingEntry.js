@@ -18,14 +18,12 @@ const trackingSchema = new mongoose.Schema({
   classification: { type: String, trim: true, enum: ['active', 'idle'], default: 'active' },
   sessionId: { type: String, trim: true, default: null },
   userEmail: { type: String, trim: true, lowercase: true, default: 'unknown' },
-  username: { type: String, trim: true, default: 'unknown' },
   timestamp: { type: Date, required: true },
   createdAt: { type: Date, default: Date.now },
 });
 
 trackingSchema.index({ userId: 1, timestamp: -1 });
 trackingSchema.index({ userEmail: 1, timestamp: -1 });
-trackingSchema.index({ username: 1, timestamp: -1 });
 trackingSchema.index({ timestamp: -1 });
 
 module.exports = mongoose.models.TrackingEntry || mongoose.model('TrackingEntry', trackingSchema);
