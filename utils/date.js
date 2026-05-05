@@ -4,6 +4,27 @@ function getStartOfDay(dateValue = new Date()) {
   return date;
 }
 
+function formatDayKey(dateValue) {
+  const date = getStartOfDay(dateValue);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function parseDayKey(dateValue) {
+  if (!dateValue) {
+    return null;
+  }
+
+  const [year, month, day] = String(dateValue).split('-').map(Number);
+  if ([year, month, day].some((part) => Number.isNaN(part))) {
+    return null;
+  }
+
+  return new Date(year, month - 1, day);
+}
+
 function addDays(dateValue, days) {
   const date = new Date(dateValue);
   date.setDate(date.getDate() + days);
@@ -11,7 +32,7 @@ function addDays(dateValue, days) {
 }
 
 function getDayKey(dateValue) {
-  return getStartOfDay(dateValue).toISOString().slice(0, 10);
+  return formatDayKey(dateValue);
 }
 
 function getDateRangeForRecentDays(days) {
@@ -29,8 +50,8 @@ function getDateRangeForRecentDays(days) {
 }
 
 function getDateBoundsFromQuery(dateValue) {
-  const requestedDate = dateValue ? new Date(`${dateValue}T00:00:00`) : new Date();
-  const baseDate = Number.isNaN(requestedDate.getTime()) ? new Date() : requestedDate;
+  const requestedDate = dateValue ? parseDayKey(dateValue) : new Date();
+  const baseDate = !requestedDate || Number.isNaN(requestedDate.getTime()) ? new Date() : requestedDate;
   const start = getStartOfDay(baseDate);
   const end = addDays(start, 1);
 
@@ -41,6 +62,7 @@ module.exports = {
   getStartOfDay,
   addDays,
   getDayKey,
+  parseDayKey,
   getDateRangeForRecentDays,
   getDateBoundsFromQuery,
 };

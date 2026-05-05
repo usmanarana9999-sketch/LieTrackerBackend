@@ -26,6 +26,19 @@ router.post('/', async (req, res) => {
     const requestUserEmail = authUser?.email
       ? String(authUser.email).toLowerCase()
       : normalizeIdentifier(req.body.userEmail) || 'unknown';
+    const requestUserId = String(
+      authUser?._id
+        || req.body.userId
+        || entries.find((entry) => entry?.userId)?.userId
+        || ''
+    ).trim();
+
+    const resolvedUser = authUser || await User.findOne(buildUserLookupQuery({
+      userId: requestUserId,
+      userEmail: requestUserEmail,
+    }))
+      .select('_id email')
+      .lean();
 
     const mappedEntries = entries.map((entry) => {
       const duration = Math.max(0, Number(entry.duration) || 0);
@@ -52,7 +65,7 @@ router.post('/', async (req, res) => {
         : Math.max(0, Number(entry.productivityScore) || 0);
 
       return {
-        userId: authUser?._id || null,
+        userId: resolvedUser?._id || null,
         deviceId: String(entry.deviceId || 'unknown-device').trim() || 'unknown-device',
         app: entry.app || 'Unknown',
         title: entry.title || 'No title',
@@ -68,15 +81,15 @@ router.post('/', async (req, res) => {
         productivityScore,
         classification,
         sessionId: entry.sessionId ? String(entry.sessionId).trim() : null,
-        userEmail: requestUserEmail,
+        userEmail: resolvedUser?.email || requestUserEmail,
         timestamp: entry.timestamp ? new Date(entry.timestamp) : new Date(),
       };
     });
 
     const saved = await TrackingEntry.insertMany(mappedEntries);
     clearSummaryCache();
-    if (authUser) {
-      await User.findByIdAndUpdate(authUser._id, { lastSeenAt: new Date() });
+    if (resolvedUser?._id) {
+      await User.findByIdAndUpdate(resolvedUser._id, { lastSeenAt: new Date() });
     }
     res.json({ success: true, inserted: saved.length });
   } catch (error) {
