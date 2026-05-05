@@ -1,6 +1,18 @@
 const mongoose = require('mongoose');
 const { normalizeIdentifier, normalizeObjectId } = require('./common');
 
+function escapeRegExp(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function createCaseInsensitiveExactRegex(value) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) {
+    return null;
+  }
+  return new RegExp(`^${escapeRegExp(trimmed)}$`, 'i');
+}
+
 function buildResolvedActiveDurationExpression() {
   return {
     $let: {
@@ -65,7 +77,10 @@ function buildUserScopedQuery(identifier) {
 
   if (normalizedIdentifier) {
     userScopedQuery.push({ userEmail: normalizedIdentifier });
-    userScopedQuery.push({ username: normalizedIdentifier });
+    const usernameRegex = createCaseInsensitiveExactRegex(identifier);
+    if (usernameRegex) {
+      userScopedQuery.push({ username: usernameRegex });
+    }
   }
 
   if (rawIdentifier && mongoose.Types.ObjectId.isValid(rawIdentifier)) {
@@ -77,7 +92,6 @@ function buildUserScopedQuery(identifier) {
 
 function buildUserLookupQuery({ userId, userEmail, username }) {
   const normalizedUserEmail = normalizeIdentifier(userEmail);
-  const normalizedUsername = normalizeIdentifier(username);
   const normalizedUserId = normalizeObjectId(userId);
   const userLookupQuery = [];
 
@@ -85,8 +99,9 @@ function buildUserLookupQuery({ userId, userEmail, username }) {
     userLookupQuery.push({ email: normalizedUserEmail });
   }
 
-  if (normalizedUsername) {
-    userLookupQuery.push({ username: normalizedUsername });
+  const usernameRegex = createCaseInsensitiveExactRegex(username);
+  if (usernameRegex) {
+    userLookupQuery.push({ username: usernameRegex });
   }
 
   if (normalizedUserId && mongoose.Types.ObjectId.isValid(normalizedUserId)) {
