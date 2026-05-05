@@ -255,19 +255,30 @@ router.get('/user/:identifier/summary', async (req, res) => {
     const days = clampNumber(req.query.days, { minimum: 7, maximum: 90, fallback: 31 });
     const cacheKey = `user-summary:${req.params.identifier}:${days}`;
     const summary = await withCachedSummary(cacheKey, async () => {
-      const userQuery = buildUserScopedQuery(req.params.identifier);
       const range = getDateRangeForRecentDays(days);
       const resolvedActiveDuration = buildResolvedActiveDurationExpression();
       const resolvedInactiveDuration = buildResolvedInactiveDurationExpression();
 
-      const [matchedUser, daySummaries, latestEntry] = await Promise.all([
-        User.findOne(buildUserLookupQuery({
-          userId: req.params.identifier,
-          userEmail: req.params.identifier,
-          username: req.params.identifier,
-        }))
-          .select('_id email username createdAt lastSeenAt lastScreenshotAt')
-          .lean(),
+      const matchedUser = await User.findOne(buildUserLookupQuery({
+        userId: req.params.identifier,
+        userEmail: req.params.identifier,
+        username: req.params.identifier,
+      }))
+        .select('_id email username createdAt lastSeenAt lastScreenshotAt')
+        .lean();
+
+      if (!matchedUser) {
+        return {
+          daySummaries: [],
+          latestDayKey: null,
+          latestClassification: 'idle',
+          user: null,
+        };
+      }
+
+      const userQuery = { userId: matchedUser._id };
+
+      const [daySummaries, latestEntry] = await Promise.all([
         TrackingEntry.aggregate([
           {
             $match: {
@@ -320,7 +331,7 @@ router.get('/user/:identifier/summary', async (req, res) => {
         ? await Screenshot.aggregate([
           {
             $match: {
-              userId: String(matchedUser._id),
+              username: matchedUser.username,
               timestamp: {
                 $gte: range.rangeStart,
                 $lt: range.rangeEnd,
@@ -387,7 +398,19 @@ router.get('/user/:identifier/activity', async (req, res) => {
     const { start, end } = getDateBoundsFromQuery(date);
     const cacheKey = `user-activity:${req.params.identifier}:${date}:${limit}`;
     const activity = await withCachedSummary(cacheKey, async () => {
-      const userQuery = buildUserScopedQuery(req.params.identifier);
+      const matchedUser = await User.findOne(buildUserLookupQuery({
+        userId: req.params.identifier,
+        userEmail: req.params.identifier,
+        username: req.params.identifier,
+      }))
+        .select('_id email username')
+        .lean();
+
+      if (!matchedUser) {
+        return { applications: [], internetUsage: [] };
+      }
+
+      const userQuery = { userId: matchedUser._id };
       const matchStage = {
         ...userQuery,
         timestamp: { $gte: start, $lt: end },
