@@ -312,6 +312,7 @@ router.get('/user/:identifier/summary', async (req, res) => {
                 $dateToString: {
                   format: '%Y-%m-%d',
                   date: '$timestamp',
+                  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 },
               },
               duration: { $sum: { $ifNull: ['$duration', 0] } },
@@ -361,6 +362,7 @@ router.get('/user/:identifier/summary', async (req, res) => {
                 $dateToString: {
                   format: '%Y-%m-%d',
                   date: '$timestamp',
+                  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 },
               },
               count: { $sum: 1 },

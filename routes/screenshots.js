@@ -3,6 +3,7 @@ const cloudinary = require('../config/cloudinary');
 const Screenshot = require('../models/Screenshot');
 const { screenshotUpload } = require('../config/multer');
 const { handleMulterError } = require('../middleware/uploadErrorHandler');
+const { getDateBoundsFromQuery } = require('../utils/date');
 
 const router = express.Router();
 
@@ -133,9 +134,7 @@ router.get('/:username', async (req, res) => {
     const query = { username: String(username).trim() };
 
     if (date) {
-      const start = new Date(`${date}T00:00:00`);
-      const end = new Date(start);
-      end.setDate(end.getDate() + 1);
+      const { start, end } = getDateBoundsFromQuery(date);
 
       if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
         query.timestamp = { $gte: start, $lt: end };
