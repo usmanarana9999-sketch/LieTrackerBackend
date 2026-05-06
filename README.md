@@ -66,7 +66,7 @@ Authenticate and get a JWT token.
 **Request:**
 ```json
 {
-  "email": "string",
+  "username": "string",
   "password": "string"
 }
 ```

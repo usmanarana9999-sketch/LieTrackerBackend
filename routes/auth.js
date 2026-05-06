@@ -36,12 +36,18 @@ router.post('/signup', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ success: false, message: 'Please provide email and password' });
+    const { username, email, password } = req.body;
+    const normalizedUsername = String(username || '').trim();
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+
+    if ((!normalizedUsername && !normalizedEmail) || !password) {
+      return res.status(400).json({ success: false, message: 'Please provide username and password' });
     }
 
-    const user = await User.findOne({ email: String(email).toLowerCase() });
+    const user = normalizedUsername
+      ? await User.findOne({ username: normalizedUsername })
+      : await User.findOne({ email: normalizedEmail });
+
     if (!user) {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
