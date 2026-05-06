@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const { CORS_ALLOWED_ORIGINS } = require('./config/constants');
 const screenshotsRouter = require('./routes/screenshots');
 const trackingRouter = require('./routes/tracking');
 const usersRouter = require('./routes/users');
@@ -8,9 +9,21 @@ const dashboardRouter = require('./routes/dashboard');
 const userPeriodSummaryRouter = require('./routes/userPeriodSummary');
 
 const app = express();
+const allowedOrigins = CORS_ALLOWED_ORIGINS
+  ? CORS_ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
+  : [];
 
 app.set('trust proxy', 1);
-app.use(cors());
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || !allowedOrigins.length || allowedOrigins.includes(origin)) {
+      callback(null, true);
+      return;
+    }
+
+    callback(new Error('Not allowed by CORS'));
+  },
+}));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 

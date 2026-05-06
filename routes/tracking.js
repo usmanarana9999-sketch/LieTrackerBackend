@@ -2,7 +2,8 @@ const express = require('express');
 const Screenshot = require('../models/Screenshot');
 const TrackingEntry = require('../models/TrackingEntry');
 const User = require('../models/User');
-const { getAuthenticatedUser } = require('../utils/auth');
+const { requireAuthenticatedUser } = require('../middleware/requireAuth');
+const { createRateLimiter } = require('../middleware/rateLimit');
 const { clearSummaryCache, withCachedSummary } = require('../services/summaryCache');
 const { normalizeIdentifier, clampNumber, getPaginationParams } = require('../utils/common');
 const { TRACKING_TIME_ZONE, getDateRangeForRecentDays, getDateBoundsFromQuery, getDayKey } = require('../utils/date');
@@ -14,15 +15,20 @@ const {
 } = require('../utils/tracking');
 
 const router = express.Router();
+const trackingWriteRateLimit = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 240,
+  message: 'Too many tracking write requests. Please try again shortly.',
+});
 
-router.post('/', async (req, res) => {
+router.post('/', trackingWriteRateLimit, requireAuthenticatedUser, async (req, res) => {
   try {
     const entries = Array.isArray(req.body.entries) ? req.body.entries : [];
     if (!entries.length) {
       return res.status(400).json({ success: false, message: 'No tracking entries provided' });
     }
 
-    const authUser = await getAuthenticatedUser(req);
+    const authUser = req.authUser;
     const requestUserEmail = authUser?.email
       ? String(authUser.email).toLowerCase()
       : normalizeIdentifier(req.body.userEmail) || 'unknown';

@@ -2,10 +2,17 @@ const express = require('express');
 const cloudinary = require('../config/cloudinary');
 const Screenshot = require('../models/Screenshot');
 const { screenshotUpload } = require('../config/multer');
+const { requireAuthenticatedUser } = require('../middleware/requireAuth');
+const { createRateLimiter } = require('../middleware/rateLimit');
 const { handleMulterError } = require('../middleware/uploadErrorHandler');
 const { getDateBoundsFromQuery } = require('../utils/date');
 
 const router = express.Router();
+const screenshotUploadRateLimit = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 120,
+  message: 'Too many screenshot uploads. Please try again shortly.',
+});
 
 function uploadToCloudinary({ buffer, userId }) {
   return new Promise((resolve, reject) => {
@@ -30,17 +37,6 @@ function uploadToCloudinary({ buffer, userId }) {
   });
 }
 
-function logScreenshotRequest(req, res, next) {
-  console.log('[Backend] Screenshot upload body:', req.body);
-  console.log('[Backend] Screenshot upload file:', req.file ? {
-    fieldname: req.file.fieldname,
-    originalname: req.file.originalname,
-    mimetype: req.file.mimetype,
-    size: req.file.size,
-  } : null);
-  next();
-}
-
 function validateScreenshotRequest(req, res, next) {
   const normalizedUserId = String(req.body.userId || '').trim();
   const normalizedDeviceId = String(req.body.deviceId || '').trim();
@@ -57,6 +53,11 @@ function validateScreenshotRequest(req, res, next) {
       deviceId: normalizedDeviceId || null,
     });
     res.status(400).json({ success: false, message: 'Missing required fields' });
+    return;
+  }
+
+  if (String(req.authUser._id) !== normalizedUserId) {
+    res.status(403).json({ success: false, message: 'Authenticated user does not match screenshot owner' });
     return;
   }
 
@@ -109,8 +110,9 @@ async function createScreenshot(req, res, next) {
 
 router.post(
   '/',
+  screenshotUploadRateLimit,
+  requireAuthenticatedUser,
   screenshotUpload.single('screenshot'),
-  logScreenshotRequest,
   validateScreenshotRequest,
   createScreenshot,
   handleMulterError

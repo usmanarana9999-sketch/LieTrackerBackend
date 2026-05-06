@@ -1,7 +1,13 @@
 const express = require('express');
 const User = require('../models/User');
+const { createRateLimiter } = require('../middleware/rateLimit');
 
 const router = express.Router();
+const userWriteRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 50,
+  message: 'Too many user creation requests. Please try again later.',
+});
 
 router.get('/', async (req, res) => {
   try {
@@ -13,7 +19,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
+router.post('/', userWriteRateLimit, async (req, res) => {
   try {
     const { username, email, password, department, designation } = req.body;
 

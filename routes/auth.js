@@ -1,12 +1,18 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { createRateLimiter } = require('../middleware/rateLimit');
 const { createAuthToken } = require('../utils/auth');
 const { JWT_SECRET } = require('../config/constants');
 
 const router = express.Router();
+const authRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 30,
+  message: 'Too many authentication attempts. Please try again later.',
+});
 
-router.post('/signup', async (req, res) => {
+router.post('/signup', authRateLimit, async (req, res) => {
   try {
     const { username, email, password } = req.body;
 
@@ -34,7 +40,7 @@ router.post('/signup', async (req, res) => {
   }
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', authRateLimit, async (req, res) => {
   try {
     const { username, email, password } = req.body;
     const normalizedUsername = String(username || '').trim();
