@@ -17,8 +17,8 @@ router.post('/', async (req, res) => {
   try {
     const { username, email, password, department, designation } = req.body;
 
-    if (!username || !email || !password || !department || !designation) {
-      return res.status(400).json({ success: false, message: 'Please provide username, email, password, department and designation' });
+    if (!username || !email || !password) {
+      return res.status(400).json({ success: false, message: 'Please provide username, email and password' });
     }
 
     if (String(password).length < 6) {
@@ -27,12 +27,8 @@ router.post('/', async (req, res) => {
 
     const normalizedUsername = String(username).trim();
     const normalizedEmail = String(email).trim().toLowerCase();
-    const normalizedDepartment = String(department).trim();
-    const normalizedDesignation = String(designation).trim();
-
-    if (!normalizedDepartment || !normalizedDesignation) {
-      return res.status(400).json({ success: false, message: 'Department and designation are required' });
-    }
+    const normalizedDepartment = String(department || '').trim();
+    const normalizedDesignation = String(designation || '').trim();
 
     const existingUser = await User.findOne({
       $or: [{ email: normalizedEmail }, { username: normalizedUsername }],
