@@ -39,6 +39,11 @@ function createDashboardAuthToken() {
   );
 }
 
+function getTokenExpirationIso(token) {
+  const decoded = jwt.decode(token);
+  return decoded?.exp ? new Date(decoded.exp * 1000).toISOString() : null;
+}
+
 router.post('/login', dashboardAuthRateLimit, (req, res) => {
   const username = String(req.body?.username || '').trim();
   const password = String(req.body?.password || '');
@@ -62,6 +67,7 @@ router.post('/login', dashboardAuthRateLimit, (req, res) => {
     token,
     data: {
       username: DASHBOARD_ADMIN_USERNAME,
+      expiresAt: getTokenExpirationIso(token),
     },
   });
 });
