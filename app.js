@@ -6,6 +6,7 @@ const trackingRouter = require('./routes/tracking');
 const usersRouter = require('./routes/users');
 const authRouter = require('./routes/auth');
 const dashboardRouter = require('./routes/dashboard');
+const dashboardAuthRouter = require('./routes/dashboardAuth');
 const userPeriodSummaryRouter = require('./routes/userPeriodSummary');
 
 const app = express();
@@ -31,6 +32,7 @@ app.use('/api/tracking', trackingRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/screenshots', screenshotsRouter);
 app.use('/api/dashboard', dashboardRouter);
+app.use('/api/dashboard-auth', dashboardAuthRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/user-period-summary', userPeriodSummaryRouter);
 

@@ -1,9 +1,10 @@
 const express = require('express');
+const { requireDashboardAuthenticatedAdmin } = require('../middleware/requireDashboardAuth');
 const { getUserPeriodSummaryWithOptions } = require('../modules/user-period-summary/userPeriodSummary.service');
 
 const router = express.Router();
 
-router.get('/:identifier', async (req, res) => {
+router.get('/:identifier', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
     const data = await getUserPeriodSummaryWithOptions(req.params.identifier, {
       startDate: req.query.startDate,

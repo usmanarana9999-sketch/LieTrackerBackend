@@ -3,6 +3,7 @@ const Screenshot = require('../models/Screenshot');
 const TrackingEntry = require('../models/TrackingEntry');
 const User = require('../models/User');
 const { requireAuthenticatedUser } = require('../middleware/requireAuth');
+const { requireDashboardAuthenticatedAdmin } = require('../middleware/requireDashboardAuth');
 const { createRateLimiter } = require('../middleware/rateLimit');
 const { clearSummaryCache, withCachedSummary } = require('../services/summaryCache');
 const { normalizeIdentifier, clampNumber, getPaginationParams } = require('../utils/common');
@@ -104,7 +105,7 @@ router.post('/', trackingWriteRateLimit, requireAuthenticatedUser, async (req, r
   }
 });
 
-router.get('/', async (req, res) => {
+router.get('/', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
     const { page, limit, skip } = getPaginationParams(req.query, {
       page: 1,
@@ -135,7 +136,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.get('/user/:identifier', async (req, res) => {
+router.get('/user/:identifier', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
     const { page, limit, skip } = getPaginationParams(req.query, {
       page: 1,
@@ -167,7 +168,7 @@ router.get('/user/:identifier', async (req, res) => {
   }
 });
 
-router.post('/manual', async (req, res) => {
+router.post('/manual', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
     const {
       userId,
@@ -256,7 +257,7 @@ router.post('/manual', async (req, res) => {
   }
 });
 
-router.get('/user/:identifier/summary', async (req, res) => {
+router.get('/user/:identifier/summary', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
     const days = clampNumber(req.query.days, { minimum: 7, maximum: 90, fallback: 31 });
     const cacheKey = `user-summary:${req.params.identifier}:${days}`;
@@ -387,7 +388,7 @@ router.get('/user/:identifier/summary', async (req, res) => {
   }
 });
 
-router.get('/user/:identifier/activity', async (req, res) => {
+router.get('/user/:identifier/activity', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
     const limit = clampNumber(req.query.limit, { minimum: 1, maximum: 25, fallback: 7 });
     const date = req.query.date ? String(req.query.date) : getDayKey(new Date());
@@ -459,7 +460,7 @@ router.get('/user/:identifier/activity', async (req, res) => {
   }
 });
 
-router.get('/summary', async (req, res) => {
+router.get('/summary', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
     const summary = await withCachedSummary('tracking-summary', async () => {
       const resolvedActiveDuration = buildResolvedActiveDurationExpression();

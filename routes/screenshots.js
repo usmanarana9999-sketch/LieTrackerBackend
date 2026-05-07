@@ -3,6 +3,7 @@ const cloudinary = require('../config/cloudinary');
 const Screenshot = require('../models/Screenshot');
 const { screenshotUpload } = require('../config/multer');
 const { requireAuthenticatedUser } = require('../middleware/requireAuth');
+const { requireDashboardAuthenticatedAdmin } = require('../middleware/requireDashboardAuth');
 const { createRateLimiter } = require('../middleware/rateLimit');
 const { handleMulterError } = require('../middleware/uploadErrorHandler');
 const { getDateBoundsFromQuery } = require('../utils/date');
@@ -118,7 +119,7 @@ router.post(
   handleMulterError
 );
 
-router.get('/:userId', async (req, res) => {
+router.get('/:userId', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
     const { userId } = req.params;
     const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 200);

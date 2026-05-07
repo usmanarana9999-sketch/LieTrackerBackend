@@ -1,5 +1,6 @@
 const express = require('express');
 const TrackingEntry = require('../models/TrackingEntry');
+const { requireDashboardAuthenticatedAdmin } = require('../middleware/requireDashboardAuth');
 const { withCachedSummary } = require('../services/summaryCache');
 const { getDateRangeForRecentDays } = require('../utils/date');
 const {
@@ -9,6 +10,8 @@ const {
 } = require('../utils/tracking');
 
 const router = express.Router();
+
+router.use(requireDashboardAuthenticatedAdmin);
 
 router.get('/summary', async (req, res) => {
   try {

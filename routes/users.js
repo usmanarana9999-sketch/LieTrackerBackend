@@ -1,5 +1,6 @@
 const express = require('express');
 const User = require('../models/User');
+const { requireDashboardAuthenticatedAdmin } = require('../middleware/requireDashboardAuth');
 const { createRateLimiter } = require('../middleware/rateLimit');
 
 const router = express.Router();
@@ -9,7 +10,7 @@ const userWriteRateLimit = createRateLimiter({
   message: 'Too many user creation requests. Please try again later.',
 });
 
-router.get('/', async (req, res) => {
+router.get('/', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
     const users = await User.find({}, 'username email department designation createdAt lastSeenAt lastScreenshotAt').sort({ createdAt: -1 });
     res.json({ success: true, data: users });
@@ -19,7 +20,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.post('/', userWriteRateLimit, async (req, res) => {
+router.post('/', userWriteRateLimit, requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
     const { username, email, password, department, designation } = req.body;
 
