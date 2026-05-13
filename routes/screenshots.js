@@ -1,11 +1,13 @@
 const express = require('express');
 const cloudinary = require('../config/cloudinary');
 const Screenshot = require('../models/Screenshot');
+const User = require('../models/User');
 const { screenshotUpload } = require('../config/multer');
 const { requireAuthenticatedUser } = require('../middleware/requireAuth');
 const { requireDashboardAuthenticatedAdmin } = require('../middleware/requireDashboardAuth');
 const { createRateLimiter } = require('../middleware/rateLimit');
 const { handleMulterError } = require('../middleware/uploadErrorHandler');
+const { clearSummaryCache } = require('../services/summaryCache');
 const { getDateBoundsFromQuery } = require('../utils/date');
 
 const router = express.Router();
@@ -73,6 +75,10 @@ function validateScreenshotRequest(req, res, next) {
 async function createScreenshot(req, res, next) {
   try {
     const { userId, deviceId, timestamp } = req.screenshotMeta;
+    const requestedTimestamp = timestamp ? new Date(timestamp) : new Date();
+    const screenshotTimestamp = Number.isNaN(requestedTimestamp.getTime())
+      ? new Date()
+      : requestedTimestamp;
     const uploaded = await uploadToCloudinary({
       buffer: req.file.buffer,
       userId,
@@ -83,8 +89,14 @@ async function createScreenshot(req, res, next) {
       deviceId,
       imageUrl: uploaded.secure_url,
       publicId: uploaded.public_id,
-      timestamp: timestamp ? new Date(timestamp) : new Date(),
+      timestamp: screenshotTimestamp,
     });
+
+    await User.findByIdAndUpdate(userId, {
+      lastScreenshotAt: screenshotTimestamp,
+      lastSeenAt: screenshotTimestamp,
+    });
+    clearSummaryCache();
 
     res.status(201).json({
       success: true,

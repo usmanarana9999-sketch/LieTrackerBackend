@@ -14,6 +14,7 @@ const {
   buildUserScopedQuery,
   buildUserLookupQuery,
 } = require('../utils/tracking');
+const { getUserPresence } = require('../utils/presence');
 
 const router = express.Router();
 const trackingWriteRateLimit = createRateLimiter({
@@ -372,6 +373,7 @@ router.get('/user/:identifier/summary', requireDashboardAuthenticatedAdmin, asyn
             createdAt: matchedUser.createdAt,
             lastSeenAt: matchedUser.lastSeenAt,
             lastScreenshotAt: matchedUser.lastScreenshotAt,
+            presence: getUserPresence(matchedUser),
           }
           : null,
         daySummaries: daySummaries.map((item) => ({

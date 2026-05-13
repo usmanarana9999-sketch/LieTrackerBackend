@@ -5,6 +5,7 @@ const User = require('../models/User');
 const { requireDashboardAuthenticatedAdmin } = require('../middleware/requireDashboardAuth');
 const { createRateLimiter } = require('../middleware/rateLimit');
 const { handleMulterError } = require('../middleware/uploadErrorHandler');
+const { getUserPresence } = require('../utils/presence');
 
 const router = express.Router();
 const userWriteRateLimit = createRateLimiter({
@@ -69,6 +70,8 @@ async function destroyProfilePicture(publicId) {
 }
 
 function serializeUser(user) {
+  const presence = getUserPresence(user);
+
   return {
     _id: user._id,
     id: user._id,
@@ -85,6 +88,7 @@ function serializeUser(user) {
     createdAt: user.createdAt,
     lastSeenAt: user.lastSeenAt,
     lastScreenshotAt: user.lastScreenshotAt,
+    presence,
   };
 }
 
