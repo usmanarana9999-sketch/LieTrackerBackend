@@ -1,46 +1,11 @@
-function getStartOfDay(dateValue = new Date()) {
-  const date = new Date(dateValue);
-  date.setHours(0, 0, 0, 0);
-  return date;
-}
-
-function getEndOfDay(dateValue = new Date()) {
-  const date = getStartOfDay(dateValue);
-  date.setDate(date.getDate() + 1);
-  return date;
-}
-
-function getStartOfWeek(dateValue = new Date()) {
-  const date = getStartOfDay(dateValue);
-  const dayOfWeek = date.getDay();
-  const daysSinceMonday = (dayOfWeek + 6) % 7;
-  date.setDate(date.getDate() - daysSinceMonday);
-  return date;
-}
-
-function getStartOfMonth(dateValue = new Date()) {
-  const date = getStartOfDay(dateValue);
-  return new Date(date.getFullYear(), date.getMonth(), 1);
-}
-
-function addDays(dateValue, days) {
-  const date = new Date(dateValue);
-  date.setDate(date.getDate() + days);
-  return date;
-}
-
-function addMonths(dateValue, months) {
-  const date = new Date(dateValue);
-  return new Date(
-    date.getFullYear(),
-    date.getMonth() + months,
-    date.getDate(),
-    date.getHours(),
-    date.getMinutes(),
-    date.getSeconds(),
-    date.getMilliseconds()
-  );
-}
+const {
+  addDays,
+  addMonths,
+  getStartOfDay,
+  getStartOfMonth,
+  getStartOfWeek,
+  parseDayKey,
+} = require('../../utils/date');
 
 function parseDateValue(value) {
   if (!value || typeof value !== 'string') {
@@ -52,12 +17,7 @@ function parseDateValue(value) {
     return null;
   }
 
-  const parsedDate = new Date(trimmedValue);
-  if (Number.isNaN(parsedDate.getTime())) {
-    return null;
-  }
-
-  return getStartOfDay(parsedDate);
+  return parseDayKey(trimmedValue);
 }
 
 function buildSelectedRange({ startDate, endDate }) {
@@ -78,15 +38,15 @@ function buildSelectedRange({ startDate, endDate }) {
 
 function buildNamedRanges(now = new Date()) {
   const todayStart = getStartOfDay(now);
-  const tomorrowStart = getEndOfDay(now);
+  const tomorrowStart = addDays(todayStart, 1);
   const yesterdayStart = addDays(todayStart, -1);
   const thisWeekStart = getStartOfWeek(now);
   const lastWeekStart = addDays(thisWeekStart, -7);
   const thisMonthStart = getStartOfMonth(now);
   const nextMonthStart = addMonths(thisMonthStart, 1);
-  const thisSixMonthsStart = getStartOfMonth(addMonths(now, -5));
-  const lastSixMonthsStart = getStartOfMonth(addMonths(now, -11));
-  const lastSixMonthsEnd = getStartOfMonth(addMonths(now, -5));
+  const thisSixMonthsStart = addMonths(thisMonthStart, -5);
+  const lastSixMonthsStart = addMonths(thisMonthStart, -11);
+  const lastSixMonthsEnd = addMonths(thisMonthStart, -5);
 
   return {
     today: { start: todayStart, end: tomorrowStart },
