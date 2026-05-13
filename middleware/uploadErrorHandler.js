@@ -15,7 +15,7 @@ function handleMulterError(error, req, res, next) {
   if (error.code === 'LIMIT_FILE_SIZE') {
     res.status(413).json({
       success: false,
-      message: 'Screenshot file is too large. Maximum allowed size is 5MB.',
+      message: 'Uploaded file is too large. Maximum allowed size is 5MB.',
     });
     return;
   }
@@ -23,14 +23,14 @@ function handleMulterError(error, req, res, next) {
   if (error.code === 'LIMIT_UNEXPECTED_FILE') {
     res.status(400).json({
       success: false,
-      message: 'Unexpected upload field. Expected "screenshot".',
+      message: `Unexpected upload field${error.field ? ` "${error.field}"` : ''}.`,
     });
     return;
   }
 
   res.status(400).json({
     success: false,
-    message: error.message || 'Invalid screenshot upload request',
+    message: error.message || 'Invalid upload request',
   });
 }
 

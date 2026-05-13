@@ -1,7 +1,10 @@
 const express = require('express');
+const cloudinary = require('../config/cloudinary');
+const { profilePictureUpload } = require('../config/multer');
 const User = require('../models/User');
 const { requireDashboardAuthenticatedAdmin } = require('../middleware/requireDashboardAuth');
 const { createRateLimiter } = require('../middleware/rateLimit');
+const { handleMulterError } = require('../middleware/uploadErrorHandler');
 
 const router = express.Router();
 const userWriteRateLimit = createRateLimiter({
@@ -10,17 +13,92 @@ const userWriteRateLimit = createRateLimiter({
   message: 'Too many user creation requests. Please try again later.',
 });
 
+function maybeParseProfilePicture(req, res, next) {
+  if (!req.is('multipart/form-data')) {
+    next();
+    return;
+  }
+
+  profilePictureUpload.single('profilePicture')(req, res, next);
+}
+
+function uploadProfilePicture({ buffer, userId }) {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: `monitask/profile-pictures/${userId}`,
+        resource_type: 'image',
+        format: 'webp',
+        quality: 'auto',
+      },
+      (error, result) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+
+        resolve(result);
+      }
+    );
+
+    stream.end(buffer);
+  });
+}
+
+async function replaceProfilePicture({ file, userId }) {
+  const uploaded = await uploadProfilePicture({ buffer: file.buffer, userId });
+
+  return {
+    imageUrl: uploaded.secure_url,
+    publicId: uploaded.public_id,
+  };
+}
+
+async function destroyProfilePicture(publicId) {
+  if (!publicId) {
+    return;
+  }
+
+  try {
+    await cloudinary.uploader.destroy(publicId, {
+      resource_type: 'image',
+    });
+  } catch (error) {
+    console.warn('[Backend] Failed to delete profile picture:', error.message || error);
+  }
+}
+
+function serializeUser(user) {
+  return {
+    _id: user._id,
+    id: user._id,
+    username: user.username,
+    email: user.email,
+    department: user.department,
+    designation: user.designation,
+    profilePicture: user.profilePicture?.imageUrl
+      ? {
+          imageUrl: user.profilePicture.imageUrl,
+          publicId: user.profilePicture.publicId,
+        }
+      : null,
+    createdAt: user.createdAt,
+    lastSeenAt: user.lastSeenAt,
+    lastScreenshotAt: user.lastScreenshotAt,
+  };
+}
+
 router.get('/', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
-    const users = await User.find({}, 'username email department designation createdAt lastSeenAt lastScreenshotAt').sort({ createdAt: -1 });
-    res.json({ success: true, data: users });
+    const users = await User.find({}, 'username email department designation profilePicture createdAt lastSeenAt lastScreenshotAt').sort({ createdAt: -1 });
+    res.json({ success: true, data: users.map(serializeUser) });
   } catch (error) {
     console.error('[Backend] Get users error:', error);
     res.status(500).json({ success: false, message: 'Unable to fetch users' });
   }
 });
 
-router.post('/', userWriteRateLimit, requireDashboardAuthenticatedAdmin, async (req, res) => {
+router.post('/', userWriteRateLimit, requireDashboardAuthenticatedAdmin, maybeParseProfilePicture, async (req, res) => {
   try {
     const { username, email, password, department, designation } = req.body;
 
@@ -53,21 +131,27 @@ router.post('/', userWriteRateLimit, requireDashboardAuthenticatedAdmin, async (
       designation: normalizedDesignation,
     });
 
-    await user.save();
+    let nextProfilePicture = null;
+
+    if (req.file) {
+      nextProfilePicture = await replaceProfilePicture({
+        file: req.file,
+        userId: String(user._id),
+      });
+      user.profilePicture = nextProfilePicture;
+    }
+
+    try {
+      await user.save();
+    } catch (error) {
+      await destroyProfilePicture(nextProfilePicture?.publicId);
+      throw error;
+    }
 
     res.status(201).json({
       success: true,
       message: 'User created successfully',
-      data: {
-        id: user._id,
-        username: user.username,
-        email: user.email,
-        department: user.department,
-        designation: user.designation,
-        createdAt: user.createdAt,
-        lastSeenAt: user.lastSeenAt,
-        lastScreenshotAt: user.lastScreenshotAt,
-      },
+      data: serializeUser(user),
     });
   } catch (error) {
     console.error('[Backend] Create user error:', error);
@@ -75,7 +159,7 @@ router.post('/', userWriteRateLimit, requireDashboardAuthenticatedAdmin, async (
   }
 });
 
-router.put('/:id', userWriteRateLimit, requireDashboardAuthenticatedAdmin, async (req, res) => {
+router.put('/:id', userWriteRateLimit, requireDashboardAuthenticatedAdmin, maybeParseProfilePicture, async (req, res) => {
   try {
     const { username, email, password, department, designation } = req.body;
     const userId = String(req.params.id || '').trim();
@@ -84,15 +168,15 @@ router.put('/:id', userWriteRateLimit, requireDashboardAuthenticatedAdmin, async
       return res.status(400).json({ success: false, message: 'A valid user id is required' });
     }
 
-    const normalizedUsername = String(username || '').trim();
-    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const hasUsername = typeof username !== 'undefined';
+    const hasEmail = typeof email !== 'undefined';
+    const hasDepartment = typeof department !== 'undefined';
+    const hasDesignation = typeof designation !== 'undefined';
+    const normalizedUsername = hasUsername ? String(username || '').trim() : '';
+    const normalizedEmail = hasEmail ? String(email || '').trim().toLowerCase() : '';
     const normalizedPassword = String(password || '');
-    const normalizedDepartment = String(department || '').trim();
-    const normalizedDesignation = String(designation || '').trim();
-
-    if (!normalizedUsername || !normalizedEmail) {
-      return res.status(400).json({ success: false, message: 'Please provide username and email' });
-    }
+    const normalizedDepartment = hasDepartment ? String(department || '').trim() : '';
+    const normalizedDesignation = hasDesignation ? String(designation || '').trim() : '';
 
     if (normalizedPassword && normalizedPassword.length < 6) {
       return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
@@ -103,39 +187,77 @@ router.put('/:id', userWriteRateLimit, requireDashboardAuthenticatedAdmin, async
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const existingUser = await User.findOne({
-      _id: { $ne: userId },
-      $or: [{ email: normalizedEmail }, { username: normalizedUsername }],
-    });
+    const duplicateChecks = [];
+
+    if (hasEmail && normalizedEmail && normalizedEmail !== user.email) {
+      duplicateChecks.push({ email: normalizedEmail });
+    }
+
+    if (hasUsername && normalizedUsername && normalizedUsername !== user.username) {
+      duplicateChecks.push({ username: normalizedUsername });
+    }
+
+    if ((hasUsername && !normalizedUsername) || (hasEmail && !normalizedEmail)) {
+      return res.status(400).json({ success: false, message: 'Username and email cannot be empty' });
+    }
+
+    const existingUser = duplicateChecks.length
+      ? await User.findOne({
+          _id: { $ne: userId },
+          $or: duplicateChecks,
+        })
+      : null;
 
     if (existingUser) {
       return res.status(400).json({ success: false, message: 'User with this email or username already exists' });
     }
 
-    user.username = normalizedUsername;
-    user.email = normalizedEmail;
-    user.department = normalizedDepartment;
-    user.designation = normalizedDesignation;
+    if (hasUsername) {
+      user.username = normalizedUsername;
+    }
+
+    if (hasEmail) {
+      user.email = normalizedEmail;
+    }
+
+    if (hasDepartment) {
+      user.department = normalizedDepartment;
+    }
+
+    if (hasDesignation) {
+      user.designation = normalizedDesignation;
+    }
 
     if (normalizedPassword) {
       user.password = normalizedPassword;
     }
 
-    await user.save();
+    const previousProfilePicturePublicId = user.profilePicture?.publicId || '';
+    let nextProfilePicture = null;
+
+    if (req.file) {
+      nextProfilePicture = await replaceProfilePicture({
+        file: req.file,
+        userId: String(user._id),
+      });
+      user.profilePicture = nextProfilePicture;
+    }
+
+    try {
+      await user.save();
+    } catch (error) {
+      await destroyProfilePicture(nextProfilePicture?.publicId);
+      throw error;
+    }
+
+    if (nextProfilePicture?.publicId && previousProfilePicturePublicId) {
+      await destroyProfilePicture(previousProfilePicturePublicId);
+    }
 
     res.json({
       success: true,
       message: 'User updated successfully',
-      data: {
-        id: user._id,
-        username: user.username,
-        email: user.email,
-        department: user.department,
-        designation: user.designation,
-        createdAt: user.createdAt,
-        lastSeenAt: user.lastSeenAt,
-        lastScreenshotAt: user.lastScreenshotAt,
-      },
+      data: serializeUser(user),
     });
   } catch (error) {
     console.error('[Backend] Update user error:', error);
@@ -170,5 +292,7 @@ router.delete('/:id', userWriteRateLimit, requireDashboardAuthenticatedAdmin, as
     res.status(500).json({ success: false, message: 'Server error during user deletion' });
   }
 });
+
+router.use(handleMulterError);
 
 module.exports = router;

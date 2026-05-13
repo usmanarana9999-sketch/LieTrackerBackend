@@ -7,6 +7,10 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true, minlength: 6 },
   department: { type: String, trim: true, default: '' },
   designation: { type: String, trim: true, default: '' },
+  profilePicture: {
+    imageUrl: { type: String, trim: true, default: '' },
+    publicId: { type: String, trim: true, default: '' },
+  },
   lastSeenAt: { type: Date, default: null },
   lastScreenshotAt: { type: Date, default: null },
   createdAt: { type: Date, default: Date.now },
