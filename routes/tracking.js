@@ -14,7 +14,7 @@ const {
   buildUserScopedQuery,
   buildUserLookupQuery,
 } = require('../utils/tracking');
-const { getUserPresence } = require('../utils/presence');
+const { getUserPresence, ONLINE_WINDOW_MS } = require('../utils/presence');
 
 const router = express.Router();
 const trackingWriteRateLimit = createRateLimiter({
@@ -22,6 +22,104 @@ const trackingWriteRateLimit = createRateLimiter({
   maxRequests: 240,
   message: 'Too many tracking write requests. Please try again shortly.',
 });
+
+function normalizeTimelineDate(value) {
+  if (!value) {
+    return null;
+  }
+
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function buildPresenceSessions({ trackingEntries, screenshots, rangeStart, rangeEnd }) {
+  const events = [
+    ...trackingEntries.map((entry) => {
+      const startedAt = normalizeTimelineDate(entry.timestamp);
+      if (!startedAt) {
+        return null;
+      }
+
+      const duration = Math.max(0, Number(entry.duration) || 0);
+      return {
+        startedAt,
+        endedAt: new Date(startedAt.getTime() + duration),
+      };
+    }),
+    ...screenshots.map((screenshot) => {
+      const timestamp = normalizeTimelineDate(screenshot.timestamp);
+      return timestamp
+        ? {
+          startedAt: timestamp,
+          endedAt: timestamp,
+        }
+        : null;
+    }),
+  ]
+    .filter(Boolean)
+    .sort((first, second) => first.startedAt - second.startedAt);
+
+  if (!events.length) {
+    return [];
+  }
+
+  const onlineSessions = [];
+
+  events.forEach((event) => {
+    const activeSession = onlineSessions[onlineSessions.length - 1];
+
+    if (
+      activeSession &&
+      event.startedAt.getTime() - activeSession.lastActivityAt.getTime() <= ONLINE_WINDOW_MS
+    ) {
+      if (event.endedAt > activeSession.lastActivityAt) {
+        activeSession.lastActivityAt = event.endedAt;
+      }
+      return;
+    }
+
+    onlineSessions.push({
+      status: 'online',
+      startedAt: event.startedAt,
+      lastActivityAt: event.endedAt,
+    });
+  });
+
+  const sessions = [];
+
+  onlineSessions.forEach((session, index) => {
+    const startedAt = new Date(Math.max(session.startedAt.getTime(), rangeStart.getTime()));
+    const endedAt = new Date(Math.min(session.lastActivityAt.getTime() + ONLINE_WINDOW_MS, rangeEnd.getTime()));
+
+    if (startedAt < endedAt) {
+      sessions.push({
+        id: `online-${index + 1}`,
+        status: 'online',
+        startedAt: startedAt.toISOString(),
+        endedAt: endedAt.toISOString(),
+      });
+    }
+
+    const nextSession = onlineSessions[index + 1];
+    if (!nextSession) {
+      return;
+    }
+
+    const offlineStartedAt = endedAt;
+    const offlineEndedAt = new Date(Math.min(nextSession.startedAt.getTime(), rangeEnd.getTime()));
+
+    if (offlineStartedAt < offlineEndedAt) {
+      sessions.push({
+        id: `offline-${index + 1}`,
+        status: 'offline',
+        startedAt: offlineStartedAt.toISOString(),
+        endedAt: offlineEndedAt.toISOString(),
+      });
+    }
+  });
+
+  return sessions;
+}
 
 router.post('/', trackingWriteRateLimit, requireAuthenticatedUser, async (req, res) => {
   try {
@@ -166,6 +264,56 @@ router.get('/user/:identifier', requireDashboardAuthenticatedAdmin, async (req, 
   } catch (error) {
     console.error('[Backend] Get user tracking error:', error);
     res.status(500).json({ success: false, message: 'Unable to fetch user tracking data' });
+  }
+});
+
+router.get('/user/:identifier/presence-sessions', requireDashboardAuthenticatedAdmin, async (req, res) => {
+  try {
+    const date = req.query.date ? String(req.query.date) : getDayKey(new Date());
+    const { start, end } = getDateBoundsFromQuery(date);
+    const userQuery = buildUserScopedQuery(req.params.identifier);
+    const matchedUser = await User.findOne(buildUserLookupQuery({
+      userId: req.params.identifier,
+      userEmail: req.params.identifier,
+    }))
+      .select('_id email')
+      .lean();
+
+    const [trackingEntries, screenshots] = await Promise.all([
+      TrackingEntry.find({
+        ...userQuery,
+        timestamp: { $gte: start, $lt: end },
+      })
+        .select('timestamp duration')
+        .sort({ timestamp: 1 })
+        .lean(),
+      matchedUser?._id
+        ? Screenshot.find({
+          userId: String(matchedUser._id),
+          timestamp: { $gte: start, $lt: end },
+        })
+          .select('timestamp')
+          .sort({ timestamp: 1 })
+          .lean()
+        : [],
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        date,
+        offlineAfterMs: ONLINE_WINDOW_MS,
+        sessions: buildPresenceSessions({
+          trackingEntries,
+          screenshots,
+          rangeStart: start,
+          rangeEnd: end,
+        }),
+      },
+    });
+  } catch (error) {
+    console.error('[Backend] Get user presence sessions error:', error);
+    res.status(500).json({ success: false, message: 'Unable to fetch user presence sessions' });
   }
 });
 

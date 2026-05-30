@@ -92,10 +92,42 @@ function serializeUser(user) {
   };
 }
 
+function getTimeValue(value) {
+  const date = value ? new Date(value) : null;
+  const time = date ? date.getTime() : 0;
+  return Number.isNaN(time) ? 0 : time;
+}
+
+function getUserPresenceSortTime(user) {
+  return Math.max(
+    getTimeValue(user.presence?.lastSeenAt),
+    getTimeValue(user.lastSeenAt),
+    getTimeValue(user.lastScreenshotAt)
+  );
+}
+
+function sortUsersByPresence(users) {
+  return users.sort((firstUser, secondUser) => {
+    const firstIsOnline = firstUser.presence?.isOnline ? 1 : 0;
+    const secondIsOnline = secondUser.presence?.isOnline ? 1 : 0;
+
+    if (firstIsOnline !== secondIsOnline) {
+      return secondIsOnline - firstIsOnline;
+    }
+
+    const lastSeenDifference = getUserPresenceSortTime(secondUser) - getUserPresenceSortTime(firstUser);
+    if (lastSeenDifference !== 0) {
+      return lastSeenDifference;
+    }
+
+    return getTimeValue(secondUser.createdAt) - getTimeValue(firstUser.createdAt);
+  });
+}
+
 router.get('/', requireDashboardAuthenticatedAdmin, async (req, res) => {
   try {
-    const users = await User.find({}, 'username email department designation profilePicture createdAt lastSeenAt lastScreenshotAt').sort({ createdAt: -1 });
-    res.json({ success: true, data: users.map(serializeUser) });
+    const users = await User.find({}, 'username email department designation profilePicture createdAt lastSeenAt lastScreenshotAt');
+    res.json({ success: true, data: sortUsersByPresence(users.map(serializeUser)) });
   } catch (error) {
     console.error('[Backend] Get users error:', error);
     res.status(500).json({ success: false, message: 'Unable to fetch users' });

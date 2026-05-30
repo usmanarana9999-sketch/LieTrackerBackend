@@ -2,9 +2,9 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { JWT_SECRET } = require('../config/constants');
 
-function createAuthToken(user) {
+function createAuthToken(user, sessionId) {
   return jwt.sign(
-    { userId: user._id, username: user.username, email: user.email },
+    { userId: user._id, username: user.username, email: user.email, sessionId },
     JWT_SECRET,
     { expiresIn: '7d' }
   );
@@ -24,7 +24,17 @@ async function getAuthenticatedUser(req) {
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     const user = await User.findById(decoded.userId);
-    return user || null;
+    if (!user) {
+      return null;
+    }
+
+    const tokenSessionId = String(decoded?.sessionId || '').trim();
+    const activeSessionId = String(user.activeSessionId || '').trim();
+    if (!tokenSessionId || !activeSessionId || tokenSessionId !== activeSessionId) {
+      return null;
+    }
+
+    return user;
   } catch (error) {
     return null;
   }

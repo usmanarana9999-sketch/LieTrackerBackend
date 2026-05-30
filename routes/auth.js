@@ -1,7 +1,9 @@
 const express = require('express');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { createRateLimiter } = require('../middleware/rateLimit');
+const { requireAuthenticatedUser } = require('../middleware/requireAuth');
 const { createAuthToken } = require('../utils/auth');
 const { JWT_SECRET } = require('../config/constants');
 
@@ -32,7 +34,11 @@ router.post('/signup', authRateLimit, async (req, res) => {
     const user = new User({ username, email, password });
     await user.save();
 
-    const token = createAuthToken(user);
+    const sessionId = crypto.randomUUID();
+    user.activeSessionId = sessionId;
+    await user.save();
+
+    const token = createAuthToken(user, sessionId);
     res.status(201).json({ success: true, message: 'User created successfully', token, user: { id: user._id, username: user.username, email: user.email } });
   } catch (error) {
     console.error('[Backend] Signup error:', error);
@@ -63,7 +69,11 @@ router.post('/login', authRateLimit, async (req, res) => {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
 
-    const token = createAuthToken(user);
+    const sessionId = crypto.randomUUID();
+    user.activeSessionId = sessionId;
+    await user.save();
+
+    const token = createAuthToken(user, sessionId);
     res.json({ success: true, token, user: { id: user._id, username: user.username, email: user.email } });
   } catch (error) {
     console.error('[Backend] Login error:', error);
@@ -81,10 +91,28 @@ router.get('/verify', async (req, res) => {
     }
 
     const decoded = jwt.verify(token, JWT_SECRET);
+    const user = await User.findById(decoded.userId).select('_id username email activeSessionId').lean();
+    const tokenSessionId = String(decoded?.sessionId || '').trim();
+    const activeSessionId = String(user?.activeSessionId || '').trim();
+
+    if (!user || !tokenSessionId || !activeSessionId || tokenSessionId !== activeSessionId) {
+      return res.status(401).json({ success: false, message: 'Session expired because this account signed in on another device' });
+    }
+
     res.json({ success: true, data: decoded });
   } catch (error) {
     console.error('[Backend] Auth verify error:', error);
     res.status(401).json({ success: false, message: 'Invalid or expired token' });
+  }
+});
+
+router.post('/logout', requireAuthenticatedUser, async (req, res) => {
+  try {
+    await User.findByIdAndUpdate(req.authUser._id, { activeSessionId: null });
+    res.json({ success: true, message: 'Logged out successfully' });
+  } catch (error) {
+    console.error('[Backend] Logout error:', error);
+    res.status(500).json({ success: false, message: 'Server error during logout' });
   }
 });
 
